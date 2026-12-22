@@ -11,7 +11,7 @@ use carbyne_runtime::thread::{ThreadConfig, scope};
 use carbyne_sys::os::fs;
 use carbyne_sys::{Fd, ProcessArgs, write_stdout_all};
 use rage_core::{MoveList, Text};
-use rage_uci::{Command, parse, write_best_move};
+use rage_uci::{Command, ParseError, parse, write_best_move};
 
 use crate::inbox::{Inbox, LONGEST_LINE, Line, Read};
 use crate::output::{Reply, say, send};
@@ -311,7 +311,7 @@ impl Journal<'_> {
             }
             Ok(Command::IsReady) => owe(&debts.ready),
             Ok(Command::Uci) => owe(&debts.uci),
-            Ok(Command::Position { .. }) => {
+            Ok(Command::Position { .. }) | Err(ParseError::MissingPosition) => {
                 self.position.clear();
                 self.position.add(line);
             }
@@ -361,7 +361,9 @@ impl Journal<'_> {
     fn answer(&self, shown: u64) {
         let game = match parse(self.position.as_bytes()) {
             Ok(Command::Position { fen, moves }) => Game::read(fen, moves).ok(),
-            _ => Some(Game::start()),
+            // Nothing was ever set up, so it is the starting position. A bad setup has no move.
+            _ if self.position.as_bytes().is_empty() => Some(Game::start()),
+            _ => None,
         };
         let mut reply = Reply::new();
         let best = game.map(|game| {

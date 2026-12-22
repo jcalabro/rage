@@ -16,7 +16,7 @@ use rage_search::{
     Answer, CLUSTER_WORDS, Classic, Clock, Evaluator as _, HISTORY_WORDS, HashTable, Histories,
     Host as _, Limits, Outcome, Root, Shared, Tally, Worker, restrict, vote,
 };
-use rage_uci::{Change, Command, Go, OptionError, Options, parse, write_best_move};
+use rage_uci::{Change, Command, Go, OptionError, Options, ParseError, parse, write_best_move};
 
 use crate::inbox::{Inbox, LONGEST_LINE, Line, Read};
 use crate::output::{Reply, say, send};
@@ -413,6 +413,10 @@ impl Session<'_> {
             Ok(command) => command,
             Err(error) => {
                 say(format_args!("info string {error}\n"));
+                if error == ParseError::MissingPosition {
+                    // Whatever was meant, it was not the position we had.
+                    self.game = None;
+                }
                 return Ask::Nothing;
             }
         };

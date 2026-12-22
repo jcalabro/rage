@@ -1,6 +1,7 @@
 use core::fmt::{self, Write as _};
 use core::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
+use carbyne_alloc::{HugePagePolicy, MapConfig, MemoryMap, PrefaultPolicy};
 use carbyne_prop::PropRng;
 use carbyne_runtime::thread::{ThreadConfig, ThreadStack, scope};
 use carbyne_sys::os::linux::get_thread_affinity;
@@ -29,6 +30,7 @@ pub struct Test {
 /// `RAGE_SEED`, `RAGE_CASE` and `RAGE_SCALE` in the environment replay or lengthen a run.
 #[derive(Debug, Clone, Copy)]
 pub struct Tester {
+    args: ProcessArgs,
     name: &'static str,
     seed: u64,
     only_case: Option<u32>,
@@ -37,6 +39,12 @@ pub struct Tester {
 }
 
 impl Tester {
+    /// What the test program was started with, for tests that start programs themselves.
+    #[must_use]
+    pub const fn args(&self) -> ProcessArgs {
+        self.args
+    }
+
     /// Prints a remark if `RAGE_TIMES` asks for details.
     pub fn note(&self, what: fmt::Arguments<'_>) {
         if self.verbose {
@@ -136,6 +144,7 @@ pub fn run(args: ProcessArgs, suite: &str, tests: &[Test]) -> i32 {
                 continue;
             }
             let tester = Tester {
+                args,
                 name: test.name,
                 seed,
                 only_case,
@@ -161,7 +170,7 @@ pub fn run(args: ProcessArgs, suite: &str, tests: &[Test]) -> i32 {
         .clamp(1, MAX_WORKERS);
     let mut stacks: [Option<ThreadStack>; MAX_WORKERS] = [const { None }; MAX_WORKERS];
     for slot in stacks.iter_mut().take(workers) {
-        *slot = ThreadStack::new(STACK_BYTES, args.page_size()).ok();
+        *slot = stack(args.page_size());
     }
     let started = scope(|s| {
         let mut handles = [const { None }; MAX_WORKERS];
@@ -184,6 +193,17 @@ pub fn run(args: ProcessArgs, suite: &str, tests: &[Test]) -> i32 {
         ran - bad
     ));
     i32::from(bad != 0)
+}
+
+/// A large stack whose pages are only filled once they are used.
+fn stack(page_size: usize) -> Option<ThreadStack> {
+    let config = MapConfig {
+        prefault: PrefaultPolicy::Lazy,
+        huge_pages: HugePagePolicy::None,
+        ..MapConfig::for_page_size(page_size)
+    };
+    let map = MemoryMap::with_config(STACK_BYTES, config).ok()?;
+    ThreadStack::from_memory_map(map).ok()
 }
 
 fn contains(haystack: &[u8], needle: &[u8]) -> bool {
