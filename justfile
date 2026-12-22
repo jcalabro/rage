@@ -8,7 +8,7 @@ default:
 
 # Everything that must pass before a commit; runs its parts in parallel
 [parallel]
-check: fmt-check lint rules test binary
+check: fmt-check lint rules test binary panics
 
 # Inner loop for one crate: lint it, then run its tests (optionally only those matching a filter)
 fast crate filter="":
@@ -51,6 +51,11 @@ build:
 # Check that the play binary is static, position independent and has no writable code
 binary: build
     {{env}} python3 scripts/check_binary.py target/{{target}}/release/rage-chess
+
+# Check that no engine code in the play build can reach a panic
+panics:
+    {{env}} cargo build -q --profile profiling --bin rage-chess
+    {{env}} python3 scripts/check_panics.py target/{{target}}/profiling/rage-chess
 
 # Move generator speed in the play build
 bench-perft cpu="x86-64-v3":

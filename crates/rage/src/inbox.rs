@@ -50,6 +50,10 @@ impl<'a> Inbox<'a> {
         self.signal.raise();
     }
 
+    fn cell(&self, at: usize) -> Option<&AtomicU8> {
+        self.ring.get(at.checked_rem(self.ring.len())?)
+    }
+
     fn push(&self, bytes: &[u8]) {
         let mut at = self.written.load(Ordering::Relaxed);
         for byte in bytes {
@@ -62,7 +66,7 @@ impl<'a> Inbox<'a> {
                 self.signal.raise();
                 self.space.wait(seen, None);
             }
-            if let Some(cell) = self.ring.get(at % self.ring.len()) {
+            if let Some(cell) = self.cell(at) {
                 cell.store(*byte, Ordering::Relaxed);
             }
             at += 1;
@@ -79,8 +83,7 @@ impl<'a> Inbox<'a> {
         let mut complete = false;
         while at < end && !complete {
             let byte = self
-                .ring
-                .get(at % self.ring.len())
+                .cell(at)
                 .map_or(b'\n', |cell| cell.load(Ordering::Relaxed));
             at += 1;
             complete = byte == b'\n';

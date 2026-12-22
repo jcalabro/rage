@@ -3,6 +3,7 @@
 import os
 import pathlib
 import random
+import resource
 import signal
 import sys
 import time
@@ -33,9 +34,12 @@ def main() -> int:
         victims = workers(name)
         if victims:
             try:
-                os.kill(random.choice(victims), random.choice(signals))
+                victim = random.choice(victims)
+                # Our own kills are not worth a memory dump on disk.
+                resource.prlimit(victim, resource.RLIMIT_CORE, (0, 0))
+                os.kill(victim, random.choice(signals))
                 kills += 1
-            except ProcessLookupError:
+            except (ProcessLookupError, PermissionError):
                 pass
         time.sleep(pause)
     print(f"{kills} workers killed")
