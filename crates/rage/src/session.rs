@@ -22,9 +22,12 @@ use crate::output::{Reply, say, send};
 use crate::screen::{Endings, Screen};
 use crate::setup::{Game, words};
 use rage_os::{Inbox, LONGEST_LINE, Line, Read};
-use rage_os::{Shelf, available_bytes, lazy_map, lazy_stack, load_tables};
+use rage_os::{Shelf, available_bytes, file_bytes, lazy_map, lazy_stack, load_tables, read_file};
+use rage_tb::Book;
 
 /// The exit code of a worker whose search would not stop.
+/// Larger books are not read.
+const LARGEST_BOOK: usize = 1 << 30;
 const STUCK: i32 = 70;
 const MAX_THREADS: usize = 1024;
 const READER_STACK: usize = 256 << 10;
@@ -158,7 +161,7 @@ struct Crew<'c, 'm> {
     workers: &'c mut [Option<Searcher<'m>>],
     stacks: &'c mut [Option<ThreadStack>; MAX_THREADS],
     tallies: &'c [Tally],
-    endings: Option<&'c Endings<'c>>,
+    shelves: &'c Shelves<'c>,
 }
 
 /// What a line asks the main loop to do. Nothing in it borrows from the line.
@@ -309,11 +312,10 @@ impl Session<'_> {
                 continue;
             };
             let mut library = Library::new(self.page);
-            let folders = self.options.syzygy_path;
-            let endings = library.open(folders.as_bytes());
-            let next =
-                self.serve_crew(&mut hash, &mut home, &mut stacks, threads, endings.as_ref());
-            if let Some(endings) = endings {
+            let (folders, book) = (self.options.syzygy_path, self.options.book_file);
+            let shelves = library.open(folders.as_bytes(), book.as_bytes(), self.page);
+            let next = self.serve_crew(&mut hash, &mut home, &mut stacks, threads, &shelves);
+            if let Some(endings) = shelves.endings {
                 endings.tables.files.close();
             }
             if let Next::Quit(code) = next {
@@ -360,7 +362,7 @@ impl Session<'_> {
         home: &mut MemoryMap,
         stacks: &mut [Option<ThreadStack>; MAX_THREADS],
         threads: usize,
-        endings: Option<&Endings<'_>>,
+        shelves: &Shelves<'_>,
     ) -> Next {
         let words = hash.capacity() / size_of::<AtomicU64>() / CLUSTER_WORDS * CLUSTER_WORDS;
         let mut arena = home.arena();
@@ -388,7 +390,7 @@ impl Session<'_> {
             workers,
             stacks,
             tallies,
-            endings,
+            shelves,
         };
         // Touching the pages now is cheaper than during the first search.
         crew.clear_table();
@@ -411,7 +413,12 @@ impl Session<'_> {
             match ask {
                 Ask::Nothing => {}
                 Ask::Go(job) => {
-                    if let Some(code) = self.search(crew, &job) {
+                    if let Some(known) = self.book_move(crew.shelves, &job) {
+                        say(format_args!(
+                            "info string from the opening book\nbestmove {}\n",
+                            known.uci(self.options.chess960)
+                        ));
+                    } else if let Some(code) = self.search(crew, &job) {
                         return Next::Quit(code);
                     }
                 }
@@ -442,7 +449,7 @@ impl Session<'_> {
             Command::NewGame => return Ask::NewGame,
             Command::Quit => return Ask::Quit,
             Command::SetOption { name, value } => match self.options.set(name, value) {
-                Ok(Change::Resources | Change::Syzygy) => *stale = true,
+                Ok(Change::Resources | Change::Syzygy | Change::BookFile) => *stale = true,
                 Ok(Change::ClearHash) => return Ask::ClearHash,
                 Ok(Change::None | Change::EvalFile) => {}
                 Err(error) => complain(name, value, error),
@@ -583,13 +590,27 @@ impl Session<'_> {
         ));
     }
 
+    /// A move from the opening book, if there is one and the GUI just wants a move.
+    fn book_move(&self, shelves: &Shelves<'_>, job: &Job) -> Option<Move> {
+        let book = shelves.book.as_ref()?;
+        if !self.options.own_book || job.infinite || job.ponder || self.options.analyse {
+            return None;
+        }
+        let nanos = self.clock.monotonic_nanos().unwrap_or(0);
+        let known = book.pick(
+            &self.game.as_ref()?.position,
+            nanos.wrapping_mul(0x9e37_79b9_7f4a_7c15),
+        )?;
+        job.moves.as_slice().contains(&known).then_some(known)
+    }
+
     /// Searches while listening for commands. Returns an exit code if the session is over.
     fn search(&mut self, crew: &mut Crew<'_, '_>, job: &Job) -> Option<i32> {
         let game = self.game.as_ref()?;
         let options = &self.options;
-        let endings = crew.endings.map(|e| Endings {
+        let endings = crew.shelves.endings.map(|e| Endings {
             fifty_moves: options.syzygy_fifty_moves,
-            ..*e
+            ..e
         });
         let endings = endings.as_ref();
         let screen = Screen::new(self.clock, endings, options.chess960, options.show_wdl);
@@ -734,6 +755,14 @@ fn best_kept(endings: &Endings<'_>, game: &Game, moves: &MoveList) -> Option<(Mo
 struct Library {
     lists: Option<MemoryMap>,
     heads: Option<MemoryMap>,
+    book: Option<MemoryMap>,
+}
+
+/// What was read from files.
+#[derive(Debug)]
+struct Shelves<'a> {
+    endings: Option<Endings<'a>>,
+    book: Option<Book<'a>>,
 }
 
 impl Library {
@@ -742,39 +771,77 @@ impl Library {
         Self {
             lists: lazy_map(64 << 20, page, false).ok(),
             heads: lazy_map(256 << 20, page, false).ok(),
+            book: None,
         }
     }
 
-    /// Looks for endgame tables where the options say.
-    fn open<'a>(&'a mut self, folders: &'a [u8]) -> Option<Endings<'a>> {
-        if folders.is_empty() || folders == b"<empty>" {
-            return None;
+    /// Reads what the options name.
+    fn open<'a>(&'a mut self, folders: &'a [u8], book: &[u8], page: usize) -> Shelves<'a> {
+        let named = |path: &[u8]| !path.is_empty() && path != b"<empty>";
+        Shelves {
+            endings: named(folders)
+                .then(|| open_tables(&mut self.lists, &mut self.heads, folders))
+                .flatten(),
+            book: named(book)
+                .then(|| open_book(&mut self.book, book, page))
+                .flatten(),
         }
-        let (Some(lists), Some(heads)) = (&mut self.lists, &mut self.heads) else {
-            say(format_args!(
-                "info string not enough memory for the tables\n"
-            ));
-            return None;
-        };
-        let mut shelf = Shelf {
-            lists: &mut lists.arena(),
-            heads: &mut heads.arena(),
-        };
-        let Ok(tables) = load_tables(folders, &mut shelf) else {
-            say(format_args!(
-                "info string not enough memory for the tables\n"
-            ));
-            return None;
-        };
-        let usable = tables.results.iter().filter(|(_, t)| t.is_some()).count();
+    }
+}
+
+/// Looks for endgame tables in some folders.
+fn open_tables<'a>(
+    lists: &'a mut Option<MemoryMap>,
+    heads: &'a mut Option<MemoryMap>,
+    folders: &'a [u8],
+) -> Option<Endings<'a>> {
+    let tables = lists
+        .as_mut()
+        .zip(heads.as_mut())
+        .and_then(|(lists, heads)| {
+            let mut shelf = Shelf {
+                lists: &mut lists.arena(),
+                heads: &mut heads.arena(),
+            };
+            load_tables(folders, &mut shelf).ok()
+        });
+    let Some(tables) = tables else {
         say(format_args!(
-            "info string {usable} endgame tables with up to {} men\n",
-            tables.men
+            "info string not enough memory for the tables\n"
         ));
-        Some(Endings {
-            tables,
-            fifty_moves: true,
-        })
+        return None;
+    };
+    let usable = tables.results.iter().filter(|(_, t)| t.is_some()).count();
+    say(format_args!(
+        "info string {usable} endgame tables with up to {} men\n",
+        tables.men
+    ));
+    Some(Endings {
+        tables,
+        fifty_moves: true,
+    })
+}
+
+fn open_book<'a>(room: &'a mut Option<MemoryMap>, path: &[u8], page: usize) -> Option<Book<'a>> {
+    let bytes = file_bytes(path).filter(|b| *b <= LARGEST_BOOK).unwrap_or(0);
+    *room = lazy_map(bytes + 2 * page, page, false).ok();
+    let buffer = room.as_mut()?.arena().alloc_zeroed::<u8>(bytes + 1).ok()?;
+    let Some(file) = read_file(path, buffer) else {
+        say(format_args!("info string cannot read the opening book\n"));
+        return None;
+    };
+    match Book::parse(file) {
+        Ok(book) => {
+            say(format_args!(
+                "info string an opening book with {} moves\n",
+                book.len()
+            ));
+            Some(book)
+        }
+        Err(why) => {
+            say(format_args!("info string {why}\n"));
+            None
+        }
     }
 }
 

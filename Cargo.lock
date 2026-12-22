@@ -245,6 +245,7 @@ dependencies = [
  "rage-nnue",
  "rage-os",
  "rage-search",
+ "rage-tb",
  "rage-testkit",
  "rage-uci",
 ]

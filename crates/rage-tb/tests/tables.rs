@@ -5,31 +5,29 @@
 use carbyne_alloc::{Arena, MapConfig, MemoryMap};
 use carbyne_sys::ProcessArgs;
 use rage_core::{Position, Square, Text};
-use rage_tb::{Contents, Files, Material, Table, Tables, Verdict};
+use rage_tb::{Book, BookMove, Contents, Files, Material, Table, Tables, Verdict};
 use rage_testkit::{Outcome, Rng, Test, Tester, run};
 
 carbyne_sys::entry!(main);
 
 fn main(args: ProcessArgs) -> i32 {
-    let tests = [
-        Test {
-            name: "names_are_the_usual_ones",
-            run: names_are_the_usual_ones,
-        },
-        Test {
-            name: "results_follow_from_the_moves",
-            run: results_follow_from_the_moves,
-        },
-        Test {
-            name: "known_positions",
-            run: known_positions,
-        },
-        Test {
-            name: "damaged_tables_do_no_harm",
-            run: damaged_tables_do_no_harm,
-        },
-    ];
-    run(args, "tables", &tests)
+    macro_rules! list {
+        ($($name:ident),* $(,)?) => {
+            &[$(Test { name: stringify!($name), run: $name }),*]
+        };
+    }
+    run(
+        args,
+        "tables",
+        list![
+            names_are_the_usual_ones,
+            results_follow_from_the_moves,
+            known_positions,
+            damaged_tables_do_no_harm,
+            books,
+            damaged_books
+        ],
+    )
 }
 
 type Pair = (&'static str, &'static [u8], &'static [u8]);
@@ -366,4 +364,69 @@ fn damage(rng: &mut Rng, file: &mut [u8]) -> usize {
         6 => place(rng),
         _ => len,
     }
+}
+
+static BOOK: &[u8] = include_bytes!("data/tiny.book");
+
+fn books(t: &Tester) -> Outcome {
+    let book = Book::parse(BOOK).map_err(|e| t.failed(format_args!("{e}")))?;
+    let start = Position::start();
+    let moves = book.moves(&start).count();
+    t.ensure(moves > 1, format_args!("only {moves} moves"))?;
+    // Every suggestion comes up as often as its weight says.
+    let total: u32 = book.moves(&start).map(|m| u32::from(m.weight)).sum();
+    let rounds = 1000 * total;
+    let random = |n: u32| u64::MAX / u64::from(rounds) * u64::from(n) + 1;
+    for m in book.moves(&start) {
+        let picked = (0..rounds).filter(|n| book.pick(&start, random(*n)) == Some(m.best));
+        let (picked, wanted) = (picked.count(), usize::from(m.weight) * 1000);
+        t.ensure(
+            picked.abs_diff(wanted) < 10,
+            format_args!("{picked} times instead of {wanted}"),
+        )?;
+    }
+    // A position the book does not know.
+    let mut lost = start;
+    for m in [b"a2a4", b"h7h5", b"a4a5", b"h5h4"] {
+        let Some(m) = lost.parse_uci(m) else {
+            return t.fail(format_args!("a legal move is missing"));
+        };
+        lost = lost.play(m);
+    }
+    t.same(
+        &book.pick(&lost, 1),
+        &None,
+        format_args!("an unknown position"),
+    )?;
+    // An entry is the same after a round trip.
+    for entry in book.moves(&start) {
+        t.same(
+            &BookMove::from_bytes(entry.to_bytes()),
+            &entry,
+            format_args!("entry"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Any change to a book is noticed.
+fn damaged_books(t: &Tester) -> Outcome {
+    let mut copy = [0; 16 << 10];
+    let Some(copy) = copy.get_mut(..BOOK.len()) else {
+        return t.fail(format_args!("the test book has grown"));
+    };
+    let size = u32::try_from(BOOK.len()).unwrap_or(1);
+    t.cases(2000, |rng, _| {
+        copy.copy_from_slice(BOOK);
+        let at = rng.range_u32(size) as usize;
+        if let Some(byte) = copy.get_mut(at) {
+            *byte ^= 1 << rng.range_u32(8);
+        }
+        t.ensure(
+            Book::parse(copy).is_err(),
+            format_args!("byte {at} differs"),
+        )?;
+        let short = copy.get(..rng.range_u32(size) as usize).unwrap_or_default();
+        t.ensure(Book::parse(short).is_err(), format_args!("cut short"))
+    })
 }

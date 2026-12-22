@@ -292,7 +292,7 @@ fn every_listed_option_can_be_set(t: &Tester) -> Outcome {
         )?;
         lines += 1;
     }
-    t.same(&lines, &14, format_args!("number of options"))
+    t.same(&lines, &16, format_args!("number of options"))
 }
 
 fn replies(t: &Tester) -> Outcome {

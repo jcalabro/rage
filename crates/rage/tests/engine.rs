@@ -50,6 +50,7 @@ fn main(args: ProcessArgs) -> i32 {
             leaves_when_input_ends,
             endgame_tables_win_the_game,
             folders_without_tables,
+            opening_book,
             survives_a_crash_while_searching,
             survives_a_crash_while_idle,
             survives_many_crashes,
@@ -235,7 +236,7 @@ fn introduces_itself(t: &Tester) -> Outcome {
             }
             options += u32::from(line.as_str().starts_with("option name "));
         }
-        t.same(&options, &14, format_args!("options"))?;
+        t.same(&options, &16, format_args!("options"))?;
         e.is_quiet()
     })
 }
@@ -603,6 +604,44 @@ fn endgame_tables_win_the_game(t: &Tester) -> Outcome {
                 position = position.play(m);
             }
             t.ensure(position.in_check(), format_args!("not won: {game}"))?;
+        }
+        Ok(())
+    })
+}
+
+fn opening_book(t: &Tester) -> Outcome {
+    talk(t, |e| {
+        let mut line = Text::<4096>::new();
+        let good = write!(
+            line,
+            "setoption name BookFile value {TABLES}/tiny.book\nsetoption name OwnBook value true\n"
+        );
+        t.ensure(good.is_ok(), format_args!("the path is too long"))?;
+        e.tell(line.as_str());
+        let from_book = "info string from the opening book";
+        // The book answers when a move is wanted, and never when something else is.
+        let _ = e.ask("isready\n", "readyok")?;
+        let answer = e.ask("position startpos\ngo movetime 10\n", "info")?;
+        t.same(&answer.as_str(), &from_book, format_args!("known"))?;
+        let _ = e.wait_for("bestmove")?;
+        for go in ["go infinite\nstop\n", "go nodes 10 searchmoves a2a3\n"] {
+            let answer = e.ask(go, "info")?;
+            t.ensure(answer.as_str() != from_book, format_args!("{go}"))?;
+            let _ = e.wait_for("bestmove")?;
+        }
+        e.is_quiet()?;
+        // Not a book, and no file at all.
+        for path in ["README.md", "nothing"] {
+            line.clear();
+            let good = write!(
+                line,
+                "setoption name BookFile value {TABLES}/{path}\nisready\n"
+            );
+            t.ensure(good.is_ok(), format_args!("the path is too long"))?;
+            let _ = e.ask(line.as_str(), "info string")?;
+            let answer = e.ask("position startpos\ngo nodes 10\n", "info")?;
+            t.ensure(answer.as_str() != from_book, format_args!("{path}"))?;
+            let _ = e.wait_for("bestmove")?;
         }
         Ok(())
     })

@@ -32,6 +32,8 @@ pub struct Options {
     pub syzygy_probe_depth: i64,
     pub syzygy_probe_limit: i64,
     pub syzygy_fifty_moves: bool,
+    pub own_book: bool,
+    pub book_file: Text<MAX_PATH>,
 }
 
 /// What the caller has to do after an option was set.
@@ -44,6 +46,7 @@ pub enum Change {
     ClearHash,
     EvalFile,
     Syzygy,
+    BookFile,
 }
 
 /// Why an option was not set.
@@ -81,6 +84,8 @@ impl Default for Options {
             syzygy_probe_depth: 1,
             syzygy_probe_limit: 7,
             syzygy_fifty_moves: true,
+            own_book: false,
+            book_file: Text::new(),
         }
     }
 }
@@ -109,9 +114,11 @@ impl Options {
         check("UCI_ShowWDL", o.show_wdl)?;
         check("UCI_AnalyseMode", o.analyse)?;
         check("Syzygy50MoveRule", o.syzygy_fifty_moves)?;
+        check("OwnBook", o.own_book)?;
         out.write_str("option name Clear Hash type button\n")?;
         out.write_str("option name EvalFile type string default <empty>\n")?;
-        out.write_str("option name SyzygyPath type string default <empty>\n")
+        out.write_str("option name SyzygyPath type string default <empty>\n")?;
+        out.write_str("option name BookFile type string default <empty>\n")
     }
 
     /// Sets one option. Names are matched without regard to case, as UCI requires. On an error
@@ -137,6 +144,10 @@ impl Options {
             self.syzygy_path = path(value)?;
             return Ok(Change::Syzygy);
         }
+        if is(b"BookFile") {
+            self.book_file = path(value)?;
+            return Ok(Change::BookFile);
+        }
         if is(b"MultiPV") {
             self.multi_pv = count(value, 1, MAX_LINES)?;
         } else if is(b"Move Overhead") {
@@ -155,6 +166,8 @@ impl Options {
             self.analyse = flag(value)?;
         } else if is(b"Syzygy50MoveRule") {
             self.syzygy_fifty_moves = flag(value)?;
+        } else if is(b"OwnBook") {
+            self.own_book = flag(value)?;
         } else {
             return Err(OptionError::Unknown);
         }

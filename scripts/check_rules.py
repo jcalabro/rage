@@ -30,6 +30,7 @@ ALLOWED: dict[str, set[str]] = {
         "rage-lab",
         "rage-search",
         "rage-nnue",
+        "rage-tb",
         "rage-uci",
         "carbyne-alloc",
         "carbyne-runtime",

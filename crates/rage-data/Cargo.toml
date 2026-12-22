@@ -33,6 +33,7 @@ rage-lab.workspace = true
 rage-nnue.workspace = true
 rage-os.workspace = true
 rage-search.workspace = true
+rage-tb.workspace = true
 rage-uci.workspace = true
 
 [dev-dependencies]

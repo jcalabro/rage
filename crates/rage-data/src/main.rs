@@ -2,6 +2,8 @@
 #![no_std]
 #![no_main]
 
+mod book_commands;
+
 use core::fmt::Write as _;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -37,6 +39,16 @@ rage-data batches FILE...
       --pool N      positions to mix (2000000)
       --net FILE    add this network's evaluations
       --seed N
+rage-data openings --out FILE --count N
+      find openings in which one side is clearly better, to test with; one FEN on a line
+      --low N --high N    how much better, in centipawns (80 to 140)
+      --plies N     random moves before that (8)   --nodes N   (100000)
+      --net FILE   --threads N   --seed N
+rage-data book --out FILE
+      make an opening book by searching the good moves of each position in turn
+      --plies N     how deep (10)            --most N    positions (20000)
+      --width N     moves to look at (4)     --margin N  how much worse than the best (25)
+      --nodes N     (200000)   --net FILE   --threads N
 ";
 const MAX_THREADS: usize = 128;
 const STACK: usize = 64 << 20;
@@ -48,6 +60,8 @@ fn main(args: ProcessArgs) -> i32 {
         Some(b"generate") => make(args),
         Some(b"show") => show(args),
         Some(b"batches") => batches(args),
+        Some(b"openings") => book_commands::openings(args),
+        Some(b"book") => book_commands::book(args),
         _ => Err("see --help"),
     };
     match outcome {
@@ -145,24 +159,57 @@ fn make(args: ProcessArgs) -> Result<(), &'static str> {
     let clock = OsClockSource::from_args(args);
     let start = clock.monotonic_nanos().unwrap_or(0);
     let totals = Totals::default();
+    let mut shown = 0;
+    let good = crowd(
+        page,
+        threads,
+        |thread| {
+            let write = |chunk: &[u8]| path(thread).is_ok_and(|p| append_file(p.as_bytes(), chunk));
+            play(args, &orders, &totals, network, write)
+        },
+        || {
+            let seconds =
+                clock.monotonic_nanos().unwrap_or(0).saturating_sub(start) / 1_000_000_000;
+            if seconds >= shown + 30 {
+                shown = seconds;
+                progress(&totals, seconds);
+            }
+        },
+    );
+    progress(
+        &totals,
+        clock.monotonic_nanos().unwrap_or(0).saturating_sub(start) / 1_000_000_000,
+    );
+    if !good {
+        return Err("a thread failed; is the disk full?");
+    }
+    Ok(())
+}
+
+/// Runs the same work on several threads with large stacks, and `meanwhile` now and then on this
+/// one. Returns whether all of them succeeded.
+fn crowd<W, M>(page: usize, threads: usize, work: W, mut meanwhile: M) -> bool
+where
+    W: Fn(usize) -> bool + Sync,
+    M: FnMut(),
+{
     let working = AtomicUsize::new(threads);
     let failed = AtomicBool::new(false);
     let mut stacks = [const { None::<ThreadStack> }; MAX_THREADS];
     for stack in stacks.iter_mut().take(threads) {
         *stack = lazy_stack(STACK, page);
     }
+    if stacks.iter().flatten().count() < threads {
+        return false;
+    }
     scope(|s| {
         let mut handles = [const { None }; MAX_THREADS];
         let slots = stacks.iter_mut().flatten().zip(&mut handles);
         for (thread, (stack, handle)) in slots.enumerate() {
-            let (orders, totals, working, failed) = (&orders, &totals, &working, &failed);
+            let (work, working, failed) = (&work, &working, &failed);
             *handle = s
                 .spawn(stack, ThreadConfig::new(), move || {
-                    let write = |chunk: &[u8]| {
-                        path(thread).is_ok_and(|path| append_file(path.as_bytes(), chunk))
-                    };
-                    let good = play(args, orders, totals, network, write);
-                    if !good {
+                    if !work(thread) {
                         failed.store(true, Ordering::Relaxed);
                     }
                     let _ = working.fetch_sub(1, Ordering::Release);
@@ -173,25 +220,12 @@ fn make(args: ProcessArgs) -> Result<(), &'static str> {
                 let _ = working.fetch_sub(1, Ordering::Release);
             }
         }
-        let mut shown = 0;
         while working.load(Ordering::Acquire) > 0 {
             pause(100_000_000);
-            let seconds =
-                clock.monotonic_nanos().unwrap_or(0).saturating_sub(start) / 1_000_000_000;
-            if seconds >= shown + 30 {
-                shown = seconds;
-                progress(&totals, seconds);
-            }
+            meanwhile();
         }
     });
-    progress(
-        &totals,
-        clock.monotonic_nanos().unwrap_or(0).saturating_sub(start) / 1_000_000_000,
-    );
-    if failed.load(Ordering::Relaxed) {
-        return Err("a thread failed; is the disk full?");
-    }
-    Ok(())
+    !failed.load(Ordering::Relaxed)
 }
 
 /// The work of one thread.

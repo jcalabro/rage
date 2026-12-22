@@ -4,15 +4,12 @@ use core::fmt::Write as _;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use carbyne_sys::ProcessArgs;
-use carbyne_sys::sync::atomic::{AtomicBool, AtomicU64 as Word};
 use rage_core::{Color, KeyHistory, Kind, MoveList, Position, Text};
 use rage_lab::{Finish, Random, over};
 use rage_os::lazy_map;
-use rage_search::{
-    Answer, CLUSTER_WORDS, Evaluator, HISTORY_WORDS, HashTable, Histories, Host, Limits, Report,
-    Root, Shared, Tally, Worker, is_decisive,
-};
+use rage_search::{Evaluator, is_decisive};
 
+use crate::analyst::Analyst;
 use crate::games::{Ending, GameWriter, Ply};
 
 /// A chunk is written once it is this large.
@@ -39,16 +36,6 @@ pub struct Totals {
     pub begun: AtomicU64,
     pub games: AtomicU64,
     pub plies: AtomicU64,
-}
-
-struct Silent;
-
-impl Host for Silent {
-    fn nanos(&self) -> u64 {
-        0
-    }
-
-    fn report(&self, _: &Report<'_>) {}
 }
 
 /// Rules for ending games that are clearly decided.
@@ -157,31 +144,24 @@ pub fn generate<E: Evaluator, F: FnMut(&[u8]) -> bool>(
     mut write: F,
 ) -> bool {
     let page = args.page_size();
-    let bytes = orders.hash_bytes + HISTORY_WORDS * 2 + CHUNK_ROOM + 4 * page;
-    let Ok(mut map) = lazy_map(bytes, page, true) else {
-        return false;
-    };
-    let mut arena = map.arena();
-    let words = orders.hash_bytes / size_of::<Word>() / CLUSTER_WORDS * CLUSTER_WORDS;
-    let (Ok(words), Ok(histories), Ok(buffer)) = (
-        arena.alloc_zeroed::<Word>(words),
-        arena.alloc_zeroed::<i16>(HISTORY_WORDS),
-        arena.alloc_zeroed::<u8>(CHUNK_ROOM),
+    let (Ok(mut memory), Ok(mut chunk)) = (
+        Analyst::<E>::memory(orders.hash_bytes, page),
+        lazy_map(CHUNK_ROOM + page, page, false),
     ) else {
         return false;
     };
-    let Some(histories) = Histories::new(histories) else {
+    let (Some(mut analyst), Ok(buffer)) = (
+        Analyst::new(&mut memory.arena(), orders.hash_bytes, evaluator),
+        chunk.arena().alloc_zeroed::<u8>(CHUNK_ROOM),
+    ) else {
         return false;
     };
-    let mut worker = Worker::new(evaluator, histories);
-    let table = HashTable::new(words);
     let mut writer = GameWriter::new(buffer);
     while totals.plies.load(Ordering::Relaxed) < orders.positions {
         let number = totals.begun.fetch_add(1, Ordering::Relaxed);
-        table.clear_part(0, 1);
-        worker.clear();
+        analyst.forget();
         let random = Random::new(orders.seed ^ number.wrapping_mul(0xd6e8_feb8_6659_fd93));
-        if let Some(plies) = play(orders, random, &mut worker, table, &mut writer) {
+        if let Some(plies) = play(orders, random, &mut analyst, &mut writer) {
             let _ = totals.games.fetch_add(1, Ordering::Relaxed);
             let _ = totals.plies.fetch_add(plies, Ordering::Relaxed);
         }
@@ -197,8 +177,7 @@ pub fn generate<E: Evaluator, F: FnMut(&[u8]) -> bool>(
 fn play<E: Evaluator>(
     orders: &Orders,
     mut random: Random,
-    worker: &mut Worker<'_, E>,
-    table: HashTable<'_>,
+    analyst: &mut Analyst<'_, E>,
     writer: &mut GameWriter<'_>,
 ) -> Option<u64> {
     let mut position = if random.below(8) == 0 {
@@ -237,29 +216,8 @@ fn play<E: Evaluator>(
                 nodes: 0,
             }
         } else {
-            let eval = worker.judge(&position);
-            let shared = Shared {
-                table,
-                host: &Silent,
-                stop: &AtomicBool::new(false),
-                pondering: &AtomicBool::new(false),
-                tallies: &[Tally::new()],
-                answer: &Answer::new(),
-                limits: Limits {
-                    nodes: orders.nodes,
-                    ..Limits::NONE
-                },
-                lines: 1,
-                proven_men: 0,
-                proven_depth: 0,
-                proof: None,
-            };
-            let root = Root {
-                position: &position,
-                keys: &keys,
-                moves: &moves,
-            };
-            let found = worker.think(&shared, &root, 0);
+            let eval = analyst.judge(&position);
+            let found = analyst.think(&position, &keys, &moves, orders.nodes);
             // Openings that lose at once teach little.
             if ply == u32::from(opening) && found.score.abs() > 500 {
                 return None;
