@@ -270,6 +270,7 @@ dependencies = [
  "carbyne-sys",
  "rage-core",
  "rage-os",
+ "rage-tb",
  "rage-testkit",
  "rage-uci",
 ]
@@ -290,6 +291,8 @@ dependencies = [
  "carbyne-alloc",
  "carbyne-runtime",
  "carbyne-sys",
+ "rage-core",
+ "rage-tb",
 ]
 
 [[package]]
@@ -306,6 +309,12 @@ dependencies = [
 [[package]]
 name = "rage-tb"
 version = "0.1.0"
+dependencies = [
+ "carbyne-alloc",
+ "carbyne-sys",
+ "rage-core",
+ "rage-testkit",
+]
 
 [[package]]
 name = "rage-testkit"

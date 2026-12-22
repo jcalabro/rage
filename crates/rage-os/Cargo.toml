@@ -22,6 +22,8 @@ bench = false
 carbyne-alloc.workspace = true
 carbyne-runtime.workspace = true
 carbyne-sys.workspace = true
+rage-core.workspace = true
+rage-tb.workspace = true
 
 [lints]
 workspace = true

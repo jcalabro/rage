@@ -134,3 +134,11 @@ train name *options:
 check-net net *files:
     {{env}} cargo build -q --release -p rage-data
     ./scripts/train.sh check.py {{net}} {{files}}
+
+# Fetch endgame tables, about 1 GB; `just tables --six 6` adds 6 GB of six-man tables
+tables *options:
+    {{env}} python3 scripts/tables.py {{options}}
+
+# Compare our reading of the endgame tables with Fathom's, on many positions of every table
+check-tables count="20000" seed="1": lab
+    ./scripts/check_tables.sh {{count}} {{seed}}

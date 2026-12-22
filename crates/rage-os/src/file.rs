@@ -7,7 +7,7 @@ use crate::close;
 /// The longest path accepted, including the final zero byte.
 const PATH_BYTES: usize = 1025;
 
-fn open(path: &[u8], flags: OpenFlags) -> Option<carbyne_sys::Fd> {
+pub(crate) fn open(path: &[u8], flags: OpenFlags) -> Option<carbyne_sys::Fd> {
     let mut name = [0_u8; PATH_BYTES];
     name.get_mut(..path.len())?.copy_from_slice(path);
     let name = CStr::from_bytes_until_nul(&name).ok()?;

@@ -5,13 +5,14 @@
 use core::fmt::Write as _;
 use core::sync::atomic::AtomicU32;
 
-use carbyne_sys::{ProcessArgs, write_stdout_all};
+use carbyne_sys::{ProcessArgs, write_stderr_all, write_stdout_all};
 use rage_core::Text;
 use rage_lab::{
-    Book, Bounds, Factor, Limit, MAX_FACTORS, Plan, Player, Referee, Setup, Verdict, Watchdog,
-    compare_speed, flag, number, run, simulate,
+    Book, Bounds, Factor, Limit, MAX_FACTORS, Plan, Player, Random, Referee, Setup, Verdict,
+    Watchdog, compare_speed, describe_ending, flag, number, random_ending, run, simulate,
 };
-use rage_os::{append_file, ignore_broken_pipes, lazy_map, read_file};
+use rage_os::{Shelf, append_file, ignore_broken_pipes, lazy_map, load_tables, read_file};
+use rage_tb::Table;
 use rage_uci::parse_int;
 
 carbyne_sys::entry!(main);
@@ -22,6 +23,8 @@ rage-lab batch  --engine PATH --try Option=Value [--try ...]
                                         test up to 16 changes in the same games;
                                         Option=On/Off if the default is not Off
 rage-lab speed  --new PATH --old PATH   compare the speed of the bench
+rage-lab endings --tables FOLDERS        random positions of every endgame table and
+                                        what it says about them, --count of each
 rage-lab errors                         simulate how often the sequential test is wrong
 
 for match and batch:
@@ -48,6 +51,7 @@ fn main(args: ProcessArgs) -> i32 {
         Some(b"match" | b"batch") => play(args),
         Some(b"speed") => speed(args),
         Some(b"errors") => errors(args),
+        Some(b"endings") => endings(args),
         _ => Err("see the commands above"),
     };
     match outcome {
@@ -348,6 +352,55 @@ fn speed(args: ProcessArgs) -> Result<i32, &'static str> {
         result.rounds,
         if new == old { "" } else { ", different trees" }
     ));
+    Ok(0)
+}
+
+fn endings(args: ProcessArgs) -> Result<i32, &'static str> {
+    let folders = flag(args, b"--tables", 0).ok_or("--tables is missing")?;
+    let count = number(args, b"--count", 1000)?;
+    let seed = number(args, b"--seed", 1)? as u64;
+    let (part, parts) = (number(args, b"--part", 0)?, number(args, b"--parts", 1)?);
+    let page = args.page_size();
+    let mut lists = lazy_map(64 << 20, page, false).map_err(|_e| "not enough memory")?;
+    let mut heads = lazy_map(256 << 20, page, false).map_err(|_e| "not enough memory")?;
+    let mut shelf = Shelf {
+        lists: &mut lists.arena(),
+        heads: &mut heads.arena(),
+    };
+    let tables = load_tables(folders, &mut shelf).map_err(|_e| "not enough memory")?;
+    let usable = |list: &[(u64, Option<Table<'_>>)]| list.iter().filter(|t| t.1.is_some()).count();
+    let mut note = Text::<128>::new();
+    let wrote = writeln!(
+        note,
+        "{} tables of results and {} of distances, up to {} men",
+        usable(tables.results),
+        usable(tables.distances),
+        tables.men
+    );
+    match wrote.map(|()| write_stderr_all(note.as_bytes())) {
+        Ok(_) | Err(_) => {}
+    }
+    for (nth, (_, table)) in tables.results.iter().enumerate() {
+        let Some(table) = table.as_ref().filter(|_| nth % parts.max(1) == part) else {
+            continue;
+        };
+        let mut random = Random::new(seed ^ ((nth as u64) << 40));
+        let mut left = count;
+        for _ in 0..count.saturating_mul(100) {
+            let Some(position) = random_ending(table.material(), &mut random) else {
+                continue;
+            };
+            let line = describe_ending(&tables, &position).ok_or("a line is too long")?;
+            if write_stdout_all(line.as_bytes()).is_err() {
+                return Err("nobody listens");
+            }
+            left -= 1;
+            if left == 0 {
+                break;
+            }
+        }
+    }
+    tables.files.close();
     Ok(0)
 }
 

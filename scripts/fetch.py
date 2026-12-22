@@ -15,10 +15,25 @@ import zipfile
 ROOT = pathlib.Path(__file__).resolve().parent.parent / "data"
 BOOKS = "https://raw.githubusercontent.com/official-stockfish/books/426eca422c202ef381a1380ada1873a7f185c4b9"
 STOCKFISH = "https://github.com/official-stockfish/Stockfish/releases/download"
+FATHOM = "https://raw.githubusercontent.com/jdart1/Fathom/c9c6fef0dddc05d2e242c183acf5833149ab676d"
 FASTCHESS = "https://github.com/Disservin/fastchess/releases/download"
 
-# Where from, the hash of the download, the member to unpack, where to.
+FATHOM_FILES = {
+    "LICENSE": "c8038055839bd02f995cd7d1bba19657720097f5604411a7977ebcb5b4a37759",
+    "src/tbprobe.c": "7ed0cc80626271342bfe413d6c421756b6851f977a064461f5f555e1b598df35",
+    "src/tbprobe.h": "dc7808dc58c2a1af921a612f94041b917dfac94d3215a76a2b2b0c53c94ea561",
+    "src/tbchess.c": "119f19fa8714686798ca7be011e5b234f99c93aec751e9492f2664757d6c029d",
+    "src/tbconfig.h": "69fe1821b471164bd759cf46c486d55b7fa727e348a5ee306b18d19537ac3a03",
+    "src/stdendian.h": "e5b8187eec89ef83e731ea92be8ca0df4b533d8d21075fc4e2c86b4b00d7b7c3",
+}
+
+# Where from, the hash of the download, the member to unpack if it is an archive, where to.
 ITEMS = [
+    # MIT, to check our endgame tables.
+    *(
+        (f"{FATHOM}/{path}", digest, "", f"fathom/{path.removeprefix('src/')}")
+        for path, digest in FATHOM_FILES.items()
+    ),
     # CC0-1.0.
     (
         f"{BOOKS}/UHO_Lichess_4852_v1.epd.zip",
@@ -44,7 +59,9 @@ ITEMS = [
 
 
 def unpack(data: bytes, name: str, member: str) -> bytes:
-    """Return one member of an archive."""
+    """Return one member of an archive, or the whole file if it is none."""
+    if not member:
+        return data
     if name.endswith(".zip"):
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             return archive.read(member)

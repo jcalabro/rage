@@ -31,6 +31,7 @@ carbyne-runtime.workspace = true
 carbyne-sys.workspace = true
 rage-core.workspace = true
 rage-os.workspace = true
+rage-tb.workspace = true
 rage-uci.workspace = true
 
 [dev-dependencies]

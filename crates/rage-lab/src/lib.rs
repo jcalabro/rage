@@ -4,6 +4,7 @@
 
 mod arguments;
 mod book;
+mod endings;
 mod game;
 mod player;
 mod random;
@@ -14,6 +15,7 @@ mod stats;
 
 pub use arguments::{flag, number};
 pub use book::Book;
+pub use endings::{describe_ending, random_ending};
 pub use game::{Ending, Finish, Limit, Referee, over};
 pub use player::{Player, Reply, Setup, Watchdog};
 pub use random::Random;

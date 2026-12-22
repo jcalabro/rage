@@ -18,6 +18,7 @@ rage-search = { path = "crates/rage-search" }
 rage-lab = { path = "crates/rage-lab" }
 rage-nnue = { path = "crates/rage-nnue" }
 rage-uci = { path = "crates/rage-uci" }
+rage-tb = { path = "crates/rage-tb" }
 rage-os = { path = "crates/rage-os" }
 rage-core = { path = "crates/rage-core" }
 rage-testkit = { path = "crates/rage-testkit" }

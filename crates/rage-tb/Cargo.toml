@@ -19,6 +19,16 @@ doctest = false
 bench = false
 
 [dependencies]
+rage-core.workspace = true
+
+[dev-dependencies]
+carbyne-alloc.workspace = true
+carbyne-sys.workspace = true
+rage-testkit.workspace = true
+
+[[test]]
+name = "tables"
+harness = false
 
 [lints]
 workspace = true

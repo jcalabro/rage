@@ -26,8 +26,11 @@ pub struct Speedup {
     pub nodes: [u64; 2],
 }
 
-/// Runs the bench of both programs in turn, in the order new, old, old, new, so that a slow drift
-/// hits both alike. Every lane has a core of its own.
+/// Runs the bench of both programs in turn on several cores.
+///
+/// Each lane has a core of its own and goes new, old, old, new, so that a slow drift hits both
+/// alike. Every other lane does the opposite: the lanes keep step with each other, so whatever
+/// disturbs the whole machine for a moment would otherwise always hit the same program.
 pub fn compare_speed(
     args: ProcessArgs,
     new: &[u8],
@@ -36,35 +39,40 @@ pub fn compare_speed(
     rounds: usize,
     lanes: usize,
 ) -> Option<Speedup> {
-    let rounds = rounds.clamp(2, MAX_ROUNDS);
+    // Lanes come in pairs, and every lane plays the same number of rounds.
+    let lanes = lanes.clamp(2, MAX_LANES) / 2 * 2;
+    let each = rounds.clamp(4 * lanes, MAX_ROUNDS) / lanes;
     let gains = [const { AtomicU64::new(0) }; MAX_ROUNDS];
     let nodes = [const { AtomicU64::new(0) }; 2];
-    let next = AtomicUsize::new(0);
     let failed = AtomicUsize::new(0);
     let mut stacks: [Option<ThreadStack>; MAX_LANES] = [const { None }; MAX_LANES];
-    for stack in stacks.iter_mut().take(lanes.clamp(1, MAX_LANES)) {
+    for stack in stacks.iter_mut().take(lanes) {
         *stack = lazy_stack(256 << 10, args.page_size());
     }
     scope(|s| {
         let mut handles = [const { None }; MAX_LANES];
         for (lane, (stack, handle)) in stacks.iter_mut().flatten().zip(&mut handles).enumerate() {
-            let work = || {
+            let (failed, gains, nodes) = (&failed, &gains, &nodes);
+            let straight = lane % 2 == 0;
+            let work = move || {
                 // One round to warm up the caches of this core does not count.
                 let _ = bench(args, new, depth);
-                loop {
-                    let round = next.fetch_add(1, Ordering::Relaxed);
-                    let Some(slot) = gains.get(round).filter(|_| round < rounds) else {
-                        break;
-                    };
-                    let (a, b) = (bench(args, new, depth), bench(args, old, depth));
-                    let (c, d) = (bench(args, old, depth), bench(args, new, depth));
+                for slot in gains.iter().skip(lane).step_by(lanes).take(each) {
+                    let (first, second) = if straight { (new, old) } else { (old, new) };
+                    let (a, b) = (bench(args, first, depth), bench(args, second, depth));
+                    let (c, d) = (bench(args, second, depth), bench(args, first, depth));
                     let (Some(a), Some(b), Some(c), Some(d)) = (a, b, c, d) else {
                         let _ = failed.fetch_add(1, Ordering::Relaxed);
                         break;
                     };
-                    nodes[0].store(a.nodes, Ordering::Relaxed);
-                    nodes[1].store(b.nodes, Ordering::Relaxed);
                     let gain = (ln(a.speed) + ln(d.speed) - ln(b.speed) - ln(c.speed)) / 2.0;
+                    let (new, old, gain) = if straight {
+                        (a, b, gain)
+                    } else {
+                        (b, a, -gain)
+                    };
+                    nodes[0].store(new.nodes, Ordering::Relaxed);
+                    nodes[1].store(old.nodes, Ordering::Relaxed);
                     slot.store(gain.to_bits(), Ordering::Relaxed);
                 }
             };
@@ -75,10 +83,14 @@ pub fn compare_speed(
     if failed.load(Ordering::Relaxed) > 0 {
         return None;
     }
-    let mut sorted = [0.0; MAX_ROUNDS];
+    // Two neighbouring lanes ran opposite programs at the same time, so their average is free of
+    // whatever happened to the machine meanwhile.
+    let mut sorted = [0.0; MAX_ROUNDS / 2];
+    let rounds = each * lanes / 2;
     let sorted = sorted.get_mut(..rounds)?;
-    for (slot, gain) in sorted.iter_mut().zip(&gains) {
-        *slot = f64::from_bits(gain.load(Ordering::Relaxed));
+    for (slot, pair) in sorted.iter_mut().zip(gains.as_chunks::<2>().0) {
+        let gain = |g: &AtomicU64| f64::from_bits(g.load(Ordering::Relaxed));
+        *slot = pair.iter().map(gain).sum::<f64>() / 2.0;
     }
     sorted.sort_unstable_by(f64::total_cmp);
     // Interruptions only ever slow a run down, so the extremes say little: drop a tenth of the
@@ -100,7 +112,7 @@ pub fn compare_speed(
     Some(Speedup {
         gain: exp(mean) - 1.0,
         margin: 2.0 * error * exp(mean),
-        rounds,
+        rounds: each * lanes,
         nodes: [
             nodes[0].load(Ordering::Relaxed),
             nodes[1].load(Ordering::Relaxed),

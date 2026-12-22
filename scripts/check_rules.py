@@ -16,7 +16,13 @@ ALLOWED: dict[str, set[str]] = {
     "rage-search": {"rage-core", "rage-nnue", "rage-tb", "carbyne-sys"},
     "rage-uci": {"rage-core"},
     "rage-explore": set(),
-    "rage-os": {"carbyne-alloc", "carbyne-runtime", "carbyne-sys"},
+    "rage-os": {
+        "rage-core",
+        "rage-tb",
+        "carbyne-alloc",
+        "carbyne-runtime",
+        "carbyne-sys",
+    },
     "rage-testkit": {"carbyne-alloc", "carbyne-prop", "carbyne-runtime", "carbyne-sys"},
     "rage-data": {
         "rage-os",
@@ -53,7 +59,7 @@ ALLOWED: dict[str, set[str]] = {
         "carbyne-sys",
     },
 }
-UNSAFE_OK: set[str] = set()
+UNSAFE_OK = {"rage-os"}
 CARBYNE = "git+https://github.com/jcalabro/carbyne?rev="
 
 
