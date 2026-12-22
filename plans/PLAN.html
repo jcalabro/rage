@@ -60,13 +60,20 @@ figcaption{font-weight:650;margin-bottom:.2rem}figure .small{margin:0 0 .8rem}
 @media(max-width:960px){.layout{grid-template-columns:minmax(0,1fr)}aside{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line)}aside nav{display:flex;gap:.2rem;overflow-x:auto}aside a{flex:none}main{padding:1.4rem 1.1rem 3.5rem}.phase .cols{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){table{font-size:.84rem}th,td{padding:.45rem .55rem}.bars{grid-template-columns:minmax(0,1fr);gap:.15rem}.bars i{margin-bottom:.5rem}.stack div{grid-template-columns:minmax(0,1fr);gap:.2rem}.stack .tag{justify-self:start}}
 @media print{aside{display:none}.layout{display:block}}
+/* progress */
+.phase li.done,.phase li.wip,.phase li.alt{list-style:none;position:relative}
+.phase li.done::before,.phase li.wip::before,.phase li.alt::before{position:absolute;left:-1.2rem;font-weight:700}
+.phase li.done::before{content:"\2713";color:var(--ok,#1a7f37)}.phase li.alt::before{content:"\2713";color:#9a6700}.phase li.wip::before{content:"\2026";color:#9a6700}
+.ev{display:block;color:var(--mute);font-size:.86rem;margin:.05rem 0 .3rem}
+.prog{display:grid;grid-template-columns:minmax(9rem,auto) 1fr auto;gap:.45rem .9rem;align-items:center;margin:1rem 0}
+.prog b{font-weight:600}.prog i{height:.6rem;border-radius:4px;background:linear-gradient(90deg,#1f7ae0 var(--p),var(--line) var(--p))}.prog span{color:var(--mute);font-size:.9rem;font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body>
 <div class="layout">
 <aside><b>rage</b><small>Foundations plan · draft for review · 21 Dec 2026</small>
 <nav>
-<a href="#decisions">Decisions</a><a href="#goal">What winning means</a><a href="#measured">What I measured</a><a href="#cleanroom">Clean-room rules</a><a href="#architecture">Architecture</a><a href="#rules">Rules, UCI, tablebases</a><a href="#crash">Never crash</a><a href="#testing">Correctness testing</a><a href="#loop">A fast feedback loop</a><a href="#lab">Strength lab</a><a href="#training">Training groundwork</a><a href="#phases">Phases and gates</a><a href="#carbyne">carbyne work</a><a href="#risks">Risks</a><a href="#vectors">Appendix: hard positions</a><a href="#limits">Method and limits</a>
+<a href="#progress">Progress</a><a href="#decisions">Decisions</a><a href="#goal">What winning means</a><a href="#measured">What I measured</a><a href="#cleanroom">Clean-room rules</a><a href="#architecture">Architecture</a><a href="#rules">Rules, UCI, tablebases</a><a href="#crash">Never crash</a><a href="#testing">Correctness testing</a><a href="#loop">A fast feedback loop</a><a href="#lab">Strength lab</a><a href="#training">Training groundwork</a><a href="#phases">Phases and gates</a><a href="#carbyne">carbyne work</a><a href="#risks">Risks</a><a href="#vectors">Appendix: hard positions</a><a href="#limits">Method and limits</a>
 </nav></aside>
 <main>
 <header>
@@ -79,6 +86,21 @@ figcaption{font-weight:650;margin-bottom:.2rem}figure .small{margin:0 0 .8rem}
 <div><strong>0 blockers</strong><span>in carbyne for starting; 8 gaps to close along the way</span></div>
 </div>
 </header>
+<section id="progress">
+<h2>Progress</h2>
+<p>Items are ticked in <a href="#phases">Phases and gates</a>, each with its evidence. An amber tick means the item was met in a different way than planned.</p>
+<div class="prog">
+<b>0. Skeleton</b><i style="--p:100%"></i><span>5 of 5, done</span>
+<b>1. Rules</b><i style="--p:0%"></i><span>0 of 8, not started</span>
+<b>2. Shell that cannot fall over</b><i style="--p:0%"></i><span>0 of 7, not started</span>
+<b>3. Strength lab</b><i style="--p:0%"></i><span>0 of 9, not started</span>
+<b>4. Baseline search</b><i style="--p:0%"></i><span>0 of 9, not started</span>
+<b>5. First net, end to end</b><i style="--p:0%"></i><span>0 of 6, not started</span>
+<b>6. Tablebases and books</b><i style="--p:0%"></i><span>0 of 5, not started</span>
+<b>7. Hardening, then the frontier</b><i style="--p:0%"></i><span>0 of 5, not started</span>
+</div>
+<!--note--><!--/note-->
+</section>
 <section id="decisions">
 <h2>Decisions</h2>
 <h3>Settled on 21 December</h3>
@@ -442,7 +464,7 @@ figcaption{font-weight:650;margin-bottom:.2rem}figure .small{margin:0 0 .8rem}
 <h2>Phases and gates</h2>
 <p>A phase is finished when its gate passes, not when its code exists. The lab (phase 3) depends only on opponent binaries, so it can be built alongside phases 1 and 2.</p>
 
-<div class="phase"><h3>0. Skeleton</h3><div class="cols"><div><h4>Build</h4><ul><li>Flake, toolchain and linker config, justfile, strict lints, CI</li><li>Workspace crates with their dependency rules enforced by a check</li><li><code>rage</code> starts, answers <code>uci</code>, exits cleanly</li></ul></div><div><h4>Gate</h4><ul><li><code>just check</code> passes from a clean clone with only Nix installed</li><li>The binary is static and has no interpreter</li></ul></div></div></div>
+<div class="phase"><h3>0. Skeleton</h3><div class="cols"><div><h4>Build</h4><ul><li class="done">Flake, toolchain and linker config, justfile, strict lints, CI<span class="ev">Rust 1.100.0 and every tool pinned. The lint set is carbyne's plus about 75 restriction lints. CI is written but has not run yet, because nothing is pushed.</span></li><li class="done">Workspace crates with their dependency rules enforced by a check<span class="ev"><code>just rules</code> checks dependency direction, foreign crates and where unsafe may live.</span></li><li class="done"><code>rage</code> starts, answers <code>uci</code>, exits cleanly<span class="ev">The first binary was 6.6 KB.</span></li></ul></div><div><h4>Gate</h4><ul><li class="done"><code>just check</code> passes from a clean clone with only Nix installed<span class="ev">5.4 s from an empty home and cargo cache; under a second when warm.</span></li><li class="done">The binary is static and has no interpreter<span class="ev">Checked on every run by <code>scripts/check_binary.py</code>.</span></li></ul></div></div></div>
 
 <div class="phase"><h3>1. Rules</h3><div class="cols"><div><h4>Build</h4><ul><li>Position, legal move generation with staged captures and quiets, Chess960</li><li>Keys, repetition, 50-move rule, insufficient material, static exchange</li><li>FEN, UCI and SAN notation, the slow reference engine</li><li>A measured choice between copying and undoing positions</li></ul></div><div><h4>Gate</h4><ul><li>All perft vectors, standard and Chess960, including the <a href="#vectors">appendix</a></li><li>One billion random plies agree with the reference engine</li><li>No surviving mutants in rules code without a written reason</li><li>At least the prototype's speed: 75 Mnps making every move</li></ul></div></div></div>
 
