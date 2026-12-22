@@ -8,7 +8,7 @@ default:
 
 # Everything that must pass before a commit; runs its parts in parallel
 [parallel]
-check: fmt-check lint rules test binary panics
+check: fmt-check lint rules test explore binary panics
 
 # Inner loop for one crate: lint it, then run its tests (optionally only those matching a filter)
 fast crate filter="":
@@ -17,11 +17,15 @@ fast crate filter="":
 
 # Run every test suite in the armed build
 test filter="":
-    {{env}} cargo test -q --workspace --profile armed -- {{filter}}
+    {{env}} cargo test -q --workspace --exclude rage-explore --profile armed -- {{filter}}
+
+# Run the lock-free code under every possible thread schedule; `just explore all` for the slow ones
+explore which="":
+    {{env}} cargo test -q -p rage-explore --profile armed -- {{which}}
 
 # Show how long each test takes
 test-times:
-    RAGE_TIMES=1 {{env}} cargo test -q --workspace --profile armed 2>&1 | sort -rn | head -40
+    RAGE_TIMES=1 {{env}} cargo test -q --workspace --exclude rage-explore --profile armed 2>&1 | sort -rn | head -40
 
 # Lint with warnings denied, for this machine
 lint:
@@ -76,3 +80,31 @@ soak-rules millions="1000" seed="1":
 # (exit code 3) was noticed too.
 mutants crate="rage-core" jobs="12":
     nice {{env}} cargo mutants -p {{crate}} --profile mutants -j {{jobs}} --no-shuffle --colors never -o target/mutants --timeout 60 || [ $? -eq 3 ]
+
+# Fetch opening books and opponents, pinned by hash
+fetch:
+    {{env}} python3 scripts/fetch.py
+
+# Build the lab
+lab:
+    {{env}} cargo build -q --release -p rage-lab
+
+# Keep a copy of the engine for matches: `just snapshot new`, `just snapshot old "" main`
+snapshot name features="" revision="":
+    ./scripts/snapshot.sh "{{name}}" "{{features}}" "{{revision}}"
+
+# Is `new` stronger than `old`? Fast games, stops as soon as it is clear
+try new old test="0,8" *options: lab
+    target/{{target}}/release/rage-lab match --new data/lab/bin/{{new}} --old data/lab/bin/{{old}} --test {{test}} --risk 0.05,0.2 --log lab/results.jsonl --faults data/lab/faults.txt --progress 30 {{options}}
+
+# Test several option changes in the same games: `just batch tune 0,8 use_probcut=0 razor_depth=4`
+batch engine test="0,8" *changes: lab
+    target/{{target}}/release/rage-lab batch --engine data/lab/bin/{{engine}} --test {{test}} --risk 0.05,0.2 --log lab/results.jsonl --faults data/lab/faults.txt --progress 30 $(printf -- '--try %s ' {{changes}})
+
+# The same question at a slower time control, for the patches that passed
+confirm new old test="0,5" *options: lab
+    target/{{target}}/release/rage-lab match --new data/lab/bin/{{new}} --old data/lab/bin/{{old}} --time 10+0.1 --test {{test}} --log lab/results.jsonl --faults data/lab/faults.txt --progress 60 {{options}}
+
+# How much faster is `new` than `old`?
+speed new old *options: lab
+    target/{{target}}/release/rage-lab speed --new data/lab/bin/{{new}} --old data/lab/bin/{{old}} {{options}}

@@ -4,7 +4,7 @@
 //! on time even if a search thread is stuck.
 
 use core::fmt::Write as _;
-use core::sync::atomic::{AtomicU8, AtomicUsize};
+use core::sync::atomic::AtomicUsize;
 
 use carbyne_alloc::MemoryMap;
 use carbyne_runtime::thread::{ThreadConfig, ThreadStack, scope};
@@ -18,10 +18,10 @@ use rage_search::{
 };
 use rage_uci::{Change, Command, Go, OptionError, Options, ParseError, parse, write_best_move};
 
-use crate::inbox::{Inbox, LONGEST_LINE, Line, Read};
 use crate::output::{Reply, say, send};
 use crate::screen::Screen;
 use crate::setup::{Game, words};
+use rage_os::{Inbox, LONGEST_LINE, Line, Read};
 use rage_os::{available_bytes, lazy_map, lazy_stack};
 
 /// The exit code of a worker whose search would not stop.
@@ -44,7 +44,7 @@ pub(crate) fn run(args: ProcessArgs) -> i32 {
     };
     let mut arena = map.arena();
     let buffers = (
-        arena.alloc_zeroed::<AtomicU8>(LONGEST_LINE),
+        arena.alloc_zeroed::<AtomicU64>(LONGEST_LINE / 8),
         arena.alloc_zeroed::<u8>(LONGEST_LINE),
         arena.alloc_zeroed::<u8>(LONGEST_LINE),
     );

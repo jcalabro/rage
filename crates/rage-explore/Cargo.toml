@@ -1,0 +1,34 @@
+[package]
+name = "rage-explore"
+description = "Every thread schedule of the lock-free parts, tested one by one"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish.workspace = true
+autotests = false
+autobenches = false
+
+[lib]
+test = false
+doctest = false
+bench = false
+
+[[test]]
+name = "explore"
+harness = false
+
+[dev-dependencies]
+carbyne-alloc.workspace = true
+carbyne-sim = { workspace = true, features = ["explore"] }
+carbyne-sys = { workspace = true, features = ["explore"] }
+rage-core.workspace = true
+rage-os.workspace = true
+rage-search.workspace = true
+
+[lints]
+workspace = true

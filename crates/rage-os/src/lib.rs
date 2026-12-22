@@ -5,11 +5,13 @@
 
 mod child;
 mod file;
+mod inbox;
 mod memory;
 mod signal;
 
 pub use child::{Child, Lines, ignore_broken_pipes};
 pub use file::{append_file, read_file};
+pub use inbox::{Inbox, LONGEST_LINE, Line, Read};
 pub use memory::{available_bytes, lazy_map, lazy_stack};
 pub use signal::Signal;
 

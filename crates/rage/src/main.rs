@@ -6,7 +6,6 @@
 #![no_main]
 
 mod bench;
-mod inbox;
 mod output;
 mod screen;
 mod session;

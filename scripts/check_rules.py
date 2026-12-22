@@ -16,6 +16,7 @@ ALLOWED: dict[str, set[str]] = {
     "rage-tb": {"rage-core"},
     "rage-search": {"rage-core", "rage-nnue", "rage-tb", "carbyne-sys"},
     "rage-uci": {"rage-core"},
+    "rage-explore": set(),
     "rage-os": {"carbyne-alloc", "carbyne-runtime", "carbyne-sys"},
     "rage-testkit": {"carbyne-alloc", "carbyne-prop", "carbyne-runtime", "carbyne-sys"},
     "rage-lab": {

@@ -5,7 +5,8 @@
 //! child dies, the supervisor plays the best move the child had shown, or a sensible legal one,
 //! and starts a new child in the same state.
 
-use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
+use carbyne_sys::sync::atomic::AtomicU64 as Word;
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use carbyne_runtime::thread::{ThreadConfig, scope};
 use carbyne_sys::os::fs;
@@ -13,10 +14,10 @@ use carbyne_sys::{Fd, ProcessArgs, write_stdout_all};
 use rage_core::{MoveList, Text};
 use rage_uci::{Command, ParseError, parse, write_best_move};
 
-use crate::inbox::{Inbox, LONGEST_LINE, Line, Read};
 use crate::output::{Reply, say, send};
 use crate::setup::{Game, quick_move, words};
 use rage_os::{Child, Signal, ignore_broken_pipes, lazy_map, lazy_stack, pause};
+use rage_os::{Inbox, LONGEST_LINE, Line, Read};
 
 const STACK: usize = 256 << 10;
 const OPTION_BYTES: usize = 1 << 16;
@@ -30,7 +31,7 @@ pub(crate) fn run(args: ProcessArgs) -> Option<i32> {
     let page = args.page_size();
     let mut map = lazy_map(3 * LONGEST_LINE + OPTION_BYTES + 5 * page, page, false).ok()?;
     let mut arena = map.arena();
-    let ring = arena.alloc_zeroed::<AtomicU8>(LONGEST_LINE).ok()?;
+    let ring = arena.alloc_zeroed::<Word>(LONGEST_LINE / 8).ok()?;
     let line = arena.alloc_zeroed::<u8>(LONGEST_LINE).ok()?;
     let mut journal = Journal {
         options: Memo::new(arena.alloc_zeroed::<u8>(OPTION_BYTES).ok()?),

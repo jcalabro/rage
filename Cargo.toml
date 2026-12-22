@@ -24,6 +24,7 @@ rage-testkit = { path = "crates/rage-testkit" }
 # `--config 'patch."https://github.com/jcalabro/carbyne".<crate>.path="../carbyne/crates/<crate>"'`.
 carbyne-alloc = { git = "https://github.com/jcalabro/carbyne", rev = "a2ccf872fd9788f05144e7c4b2090167e7cb6062" }
 carbyne-math = { git = "https://github.com/jcalabro/carbyne", rev = "a2ccf872fd9788f05144e7c4b2090167e7cb6062" }
+carbyne-sim = { git = "https://github.com/jcalabro/carbyne", rev = "a2ccf872fd9788f05144e7c4b2090167e7cb6062", default-features = false }
 carbyne-prop = { git = "https://github.com/jcalabro/carbyne", rev = "a2ccf872fd9788f05144e7c4b2090167e7cb6062" }
 carbyne-runtime = { git = "https://github.com/jcalabro/carbyne", rev = "a2ccf872fd9788f05144e7c4b2090167e7cb6062" }
 carbyne-sys = { git = "https://github.com/jcalabro/carbyne", rev = "a2ccf872fd9788f05144e7c4b2090167e7cb6062" }

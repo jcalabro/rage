@@ -90,7 +90,8 @@ impl Answer {
         self.0.store(0, Ordering::Release);
     }
 
-    pub(crate) fn publish(&self, best: Move, ponder: Move) {
+    /// Makes a move the answer unless something better comes along.
+    pub fn publish(&self, best: Move, ponder: Move) {
         let packed = u64::from(best.bits()) | (u64::from(ponder.bits()) << 16);
         self.0.store(packed, Ordering::Release);
     }

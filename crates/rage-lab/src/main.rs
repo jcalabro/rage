@@ -26,7 +26,8 @@ rage-lab errors                         simulate how often the sequential test i
 for match and batch:
   --book FILE           openings, one FEN a line
   --time 1+0.01         seconds for the game and for each move
-  --nodes N             nodes for each move instead of a clock
+  --nodes N             nodes for each move instead of a clock; --new-nodes and
+                        --old-nodes for one side
   --pairs N             the most pairs of games to play
   --test LOW,HIGH       stop when it is clear which difference in nElo is closer
   --risk ALPHA,BETA     error rates of the test (0.05,0.05)
@@ -37,7 +38,8 @@ for match and batch:
 for speed:
   --depth N (13), --rounds N (64), --lanes N (8)
 ";
-const BOOK_BYTES: usize = 64 << 20;
+/// Untouched memory is free, so there is room for the largest books.
+const BOOK_BYTES: usize = 512 << 20;
 
 fn main(args: ProcessArgs) -> i32 {
     ignore_broken_pipes();
@@ -113,6 +115,7 @@ fn setup(
     path: &'static [u8],
     argument: &[u8],
     own: &[u8],
+    nodes: &[u8],
 ) -> Result<Setup<'static>, &'static str> {
     let mut setup = Setup::new(path);
     setup.argument = flag(args, argument, 0);
@@ -126,6 +129,14 @@ fn setup(
             }
         }
     }
+    setup.nodes = match flag(args, nodes, 0) {
+        None => None,
+        Some(text) => Some(
+            parse_int(text)
+                .and_then(|n| u64::try_from(n).ok())
+                .ok_or("a number of nodes is malformed")?,
+        ),
+    };
     Ok(setup)
 }
 
@@ -179,10 +190,10 @@ fn play(args: ProcessArgs) -> Result<i32, &'static str> {
             })
         }
     };
-    let new = setup(args, new, b"--new-arg", b"--new-option")?;
+    let new = setup(args, new, b"--new-arg", b"--new-option", b"--new-nodes")?;
     let mut plan = Plan {
         new,
-        old: setup(args, old, b"--old-arg", b"--old-option")?,
+        old: setup(args, old, b"--old-arg", b"--old-option", b"--old-nodes")?,
         book,
         seed: number(args, b"--seed", 1)? as u64,
         referee: Referee::new(limit),

@@ -9,7 +9,7 @@ pub const CLUSTER_WORDS: usize = 8;
 
 /// What a stored score says about the true one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Bound {
+pub enum Bound {
     None = 0,
     Upper = 1,
     Lower = 2,
@@ -19,7 +19,8 @@ pub(crate) enum Bound {
 impl Bound {
     /// Whether the score settles a search with this window edge.
     #[inline]
-    pub(crate) const fn settles(self, score: i32, beta: i32) -> bool {
+    #[must_use]
+    pub const fn settles(self, score: i32, beta: i32) -> bool {
         match self {
             Self::None => false,
             Self::Upper => score < beta,
@@ -31,7 +32,7 @@ impl Bound {
 
 /// What the table knows about a position.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Entry {
+pub struct Entry {
     pub best: Move,
     pub score: i32,
     pub eval: i32,
@@ -105,7 +106,8 @@ impl<'a> HashTable<'a> {
 
     /// Looks a position up. Scores come back relative to the root.
     #[inline]
-    pub(crate) fn probe(&self, key: u64, ply: usize) -> Option<Entry> {
+    #[must_use]
+    pub fn probe(&self, key: u64, ply: usize) -> Option<Entry> {
         for pair in self.cluster(key).as_chunks::<2>().0 {
             let [check, data] = pair;
             let data = data.load(Ordering::Relaxed);
@@ -121,7 +123,7 @@ impl<'a> HashTable<'a> {
     /// Stores what a search found. An entry for the same position is only overwritten by
     /// something about as good; otherwise the least useful entry of the cluster goes.
     #[inline]
-    pub(crate) fn store(&self, key: u64, ply: usize, mut entry: Entry) {
+    pub fn store(&self, key: u64, ply: usize, mut entry: Entry) {
         let mut victim = None;
         let mut least = i32::MAX;
         for pair in self.cluster(key).as_chunks::<2>().0 {

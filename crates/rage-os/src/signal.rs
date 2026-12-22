@@ -1,5 +1,5 @@
 use carbyne_sys::os::wait::{wait_on_u32, wake_all};
-use core::sync::atomic::{AtomicU32, Ordering};
+use carbyne_sys::sync::atomic::{AtomicU32, Ordering};
 
 /// Something happened: a counter that threads can sleep on until it moves.
 ///
@@ -24,7 +24,7 @@ impl Signal {
     pub fn raise(&self) {
         let _ = self.0.fetch_add(1, Ordering::Release);
         // Waking only fails for bad addresses, which a reference cannot be.
-        match wake_all(&self.0) {
+        match wake_all(self.0.as_raw()) {
             Ok(_) | Err(_) => {}
         }
     }
@@ -36,7 +36,7 @@ impl Signal {
 
     /// Sleeps until the counter differs from `seen` or the time is up. May return early.
     pub fn wait(&self, seen: u32, nanos: Option<u64>) {
-        match wait_on_u32(&self.0, seen, nanos) {
+        match wait_on_u32(self.0.as_raw(), seen, nanos) {
             Ok(()) | Err(_) => {}
         }
     }

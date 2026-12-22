@@ -21,6 +21,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "carbyne-cli"
+version = "0.1.0"
+source = "git+https://github.com/jcalabro/carbyne?rev=a2ccf872fd9788f05144e7c4b2090167e7cb6062#a2ccf872fd9788f05144e7c4b2090167e7cb6062"
+dependencies = [
+ "carbyne-alloc",
+ "carbyne-bytes",
+ "carbyne-collections",
+ "carbyne-encoding",
+ "carbyne-net",
+ "carbyne-path",
+ "carbyne-rand",
+ "carbyne-sys",
+ "carbyne-text",
+ "carbyne-time",
+]
+
+[[package]]
 name = "carbyne-collections"
 version = "0.1.0"
 source = "git+https://github.com/jcalabro/carbyne?rev=a2ccf872fd9788f05144e7c4b2090167e7cb6062#a2ccf872fd9788f05144e7c4b2090167e7cb6062"
@@ -41,6 +58,15 @@ dependencies = [
  "carbyne-sys",
  "carbyne-text",
  "carbyne-time",
+]
+
+[[package]]
+name = "carbyne-hash"
+version = "0.1.0"
+source = "git+https://github.com/jcalabro/carbyne?rev=a2ccf872fd9788f05144e7c4b2090167e7cb6062#a2ccf872fd9788f05144e7c4b2090167e7cb6062"
+dependencies = [
+ "carbyne-alloc",
+ "carbyne-sys",
 ]
 
 [[package]]
@@ -138,6 +164,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "carbyne-sim"
+version = "0.1.0"
+source = "git+https://github.com/jcalabro/carbyne?rev=a2ccf872fd9788f05144e7c4b2090167e7cb6062#a2ccf872fd9788f05144e7c4b2090167e7cb6062"
+dependencies = [
+ "carbyne-alloc",
+ "carbyne-bytes",
+ "carbyne-cli",
+ "carbyne-collections",
+ "carbyne-hash",
+ "carbyne-io",
+ "carbyne-net",
+ "carbyne-path",
+ "carbyne-rand",
+ "carbyne-runtime",
+ "carbyne-sys",
+ "carbyne-time",
+]
+
+[[package]]
 name = "carbyne-sys"
 version = "0.1.0"
 source = "git+https://github.com/jcalabro/carbyne?rev=a2ccf872fd9788f05144e7c4b2090167e7cb6062#a2ccf872fd9788f05144e7c4b2090167e7cb6062"
@@ -185,6 +230,18 @@ version = "0.1.0"
 dependencies = [
  "carbyne-sys",
  "rage-testkit",
+]
+
+[[package]]
+name = "rage-explore"
+version = "0.1.0"
+dependencies = [
+ "carbyne-alloc",
+ "carbyne-sim",
+ "carbyne-sys",
+ "rage-core",
+ "rage-os",
+ "rage-search",
 ]
 
 [[package]]

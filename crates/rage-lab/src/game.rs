@@ -136,15 +136,16 @@ impl Referee {
             if plies >= LONGEST_GAME || wrote.is_err() {
                 return end(None, Finish::TooLong, plies);
             }
-            wrote = write_go(&mut go, clocks, increment, nodes);
             let mut line = *record;
             line.push(b'\n');
-            let own = clocks.get_mut(us as usize);
             let [white, black] = &mut players;
             let player = match us {
                 Color::White => &mut **white,
                 Color::Black => &mut **black,
             };
+            let nodes = player.nodes().or(nodes);
+            wrote = write_go(&mut go, clocks, increment, nodes);
+            let own = clocks.get_mut(us as usize);
             let left = own.as_ref().map_or(0, |c| **c);
             let patience = if nodes.is_some() {
                 60_000 * MILLI

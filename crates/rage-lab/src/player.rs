@@ -8,12 +8,14 @@ use rage_core::Text;
 use rage_os::{Child, Lines};
 use rage_uci::parse_int;
 
-/// How to start an engine: its path, extra arguments, and options as `Name=Value`.
+/// How to run an engine: its path, an extra argument, and options as `Name=Value`.
 #[derive(Debug, Clone, Copy)]
 pub struct Setup<'a> {
     pub path: &'a [u8],
     pub argument: Option<&'a [u8]>,
     pub options: [Option<&'a [u8]>; 16],
+    /// Nodes for every move, whatever the other side gets.
+    pub nodes: Option<u64>,
 }
 
 impl<'a> Setup<'a> {
@@ -23,6 +25,7 @@ impl<'a> Setup<'a> {
             path,
             argument: None,
             options: [None; 16],
+            nodes: None,
         }
     }
 
@@ -122,6 +125,12 @@ impl<'a> Player<'a> {
 
     fn now(&self) -> u64 {
         self.clock.monotonic_nanos().unwrap_or(0)
+    }
+
+    /// The engine's own node limit, if it has one.
+    #[must_use]
+    pub const fn nodes(&self) -> Option<u64> {
+        self.setup.nodes
     }
 
     /// Whether the engine is running.
