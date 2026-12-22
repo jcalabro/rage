@@ -92,28 +92,17 @@ params! {
     use_reductions = 1 in 0..=1;
     /// Trust a static evaluation far above beta.
     use_static_cutoff = 1 in 0..=1;
-    /// Drop into quiescence when the evaluation is far below alpha.
-    use_razoring = 1 in 0..=1;
-    /// Skip quiet moves that cannot lift a poor evaluation to alpha.
-    use_futility = 1 in 0..=1;
     /// Stop looking at quiet moves after enough of them.
     use_move_count = 1 in 0..=1;
     /// Skip moves that lose material.
     use_exchange = 1 in 0..=1;
     use_quiescence_exchange = 1 in 0..=1;
-    use_quiescence_futility = 1 in 0..=1;
-    /// Use the hash table in quiescence: 1 where the main search enters it, 2 everywhere.
-    use_quiescence_hash = 1 in 0..=2;
     use_quiet_history = 1 in 0..=1;
     use_continuation = 1 in 0..=1;
     use_capture_history = 1 in 0..=1;
     use_history_pruning = 1 in 0..=1;
     /// Search a move deeper when every alternative is clearly worse.
     use_singular = 1 in 0..=1;
-    /// Search less deeply when no good first move is known.
-    use_internal_reduction = 1 in 0..=1;
-    /// Cut when a capture beats a raised beta in a shallow search.
-    use_probcut = 1 in 0..=1;
     /// Correct the evaluation by how wrong it was in similar positions.
     use_correction = 1 in 0..=1;
     use_improving = 1 in 0..=1;
@@ -127,10 +116,6 @@ params! {
     static_cutoff_margin = 78 in 30..=160;
     static_cutoff_improving = 60 in 0..=160;
 
-    razor_depth = 3 in 1..=6;
-    razor_base = 220 in 50..=600;
-    razor_margin = 220 in 50..=500;
-
     null_depth = 3 in 1..=6;
     null_base = 4 in 2..=7;
     null_divisor = 4 in 2..=8;
@@ -138,18 +123,8 @@ params! {
     null_eval_max = 3 in 1..=6;
     null_verify_depth = 14 in 8..=30;
 
-    probcut_depth = 5 in 3..=9;
-    probcut_margin = 190 in 80..=400;
-
-    internal_reduction_depth = 4 in 2..=8;
-
     move_count_base = 3 in 1..=10;
     move_count_scale = 100 in 40..=200;
-
-    futility_depth = 9 in 3..=14;
-    futility_base = 110 in 20..=300;
-    futility_margin = 90 in 30..=200;
-    futility_history = 80 in 20..=300;
 
     history_pruning_depth = 5 in 1..=9;
     history_pruning_margin = 2900 in 500..=8000;
@@ -183,8 +158,6 @@ params! {
     correction_pieces = 56 in 0..=200;
     correction_minor = 48 in 0..=200;
     correction_previous = 48 in 0..=200;
-
-    quiescence_futility = 160 in 50..=400;
 
     // Thinking time, in thousandths.
     time_share = 45 in 15..=120;

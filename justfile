@@ -131,7 +131,7 @@ snapshot name features="" revision="":
 try new old test="0,8" *options: lab
     data/lab/bin/rage-lab match --new data/lab/bin/{{new}} --old data/lab/bin/{{old}} --test {{test}} --risk 0.05,0.2 --log lab/results.jsonl --faults data/lab/faults.txt --progress 30 {{options}}
 
-# Test several option changes in the same games: `just batch tune 0,8 use_probcut=0 razor_depth=4`
+# Test several option changes in the same games: `just batch tune 0,8 null_base=5 singular_depth=6`
 batch engine test="0,8" *changes: lab
     data/lab/bin/rage-lab batch --engine data/lab/bin/{{engine}} --test {{test}} --risk 0.05,0.2 --log lab/results.jsonl --faults data/lab/faults.txt --progress 30 $(printf -- '--try %s ' {{changes}})
 

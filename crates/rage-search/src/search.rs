@@ -267,12 +267,12 @@ impl<'s, 'w, 'm, E: Evaluator, H: Host> Search<'s, 'w, 'm, E, H> {
         position: &Position,
         mut alpha: i32,
         mut beta: i32,
-        mut depth: i32,
+        depth: i32,
         ply: usize,
         cut: bool,
     ) -> i32 {
         if depth <= 0 {
-            return self.quiesce::<PV>(position, alpha, beta, ply, self.stack_base(ply), true);
+            return self.quiesce::<PV>(position, alpha, beta, ply, self.stack_base(ply));
         }
         self.count_node();
         if self.halted {
@@ -379,26 +379,12 @@ impl<'s, 'w, 'm, E: Evaluator, H: Host> Search<'s, 'w, 'm, E, H> {
         }
 
         if !PV && !in_check && !is_singular_test {
-            if let Some(score) = self.prune(position, alpha, beta, depth, ply, eval, improving, cut)
-            {
-                return score;
-            }
-            if let Some(score) = self.probcut(position, beta, depth, ply, static_eval, hit, cut) {
+            if let Some(score) = self.prune(position, beta, depth, ply, eval, improving, cut) {
                 return score;
             }
             if self.halted {
                 return DRAW;
             }
-        }
-
-        // Without a move to try first, a shallower search will find one for next time.
-        if p::use_internal_reduction() != 0
-            && depth >= p::internal_reduction_depth()
-            && !hash_move.is_some()
-            && !is_singular_test
-            && (PV || cut)
-        {
-            depth -= 1;
         }
 
         let score = self.try_moves::<PV>(&Node {
@@ -449,7 +435,6 @@ impl<'s, 'w, 'm, E: Evaluator, H: Host> Search<'s, 'w, 'm, E, H> {
     fn prune(
         &mut self,
         position: &Position,
-        alpha: i32,
         beta: i32,
         depth: i32,
         ply: usize,
@@ -457,17 +442,6 @@ impl<'s, 'w, 'm, E: Evaluator, H: Host> Search<'s, 'w, 'm, E, H> {
         improving: bool,
         cut: bool,
     ) -> Option<i32> {
-        // So far below alpha that only a capture could help: look at captures only.
-        if p::use_razoring() != 0
-            && depth <= p::razor_depth()
-            && eval + p::razor_base() + p::razor_margin() * depth < alpha
-        {
-            let base = self.stack_base(ply);
-            let score = self.quiesce::<false>(position, alpha, alpha + 1, ply, base, true);
-            if score <= alpha && !is_decisive(score) {
-                return Some(score);
-            }
-        }
         // So far above beta that a shallow search will not change it.
         let margin =
             p::static_cutoff_margin() * depth - p::static_cutoff_improving() * i32::from(improving);
@@ -519,76 +493,6 @@ impl<'s, 'w, 'm, E: Evaluator, H: Host> Search<'s, 'w, 'm, E, H> {
                 if check >= beta {
                     return Some(score);
                 }
-            }
-        }
-        None
-    }
-
-    /// If a capture clearly beats beta in a shallow search, the full search would too.
-    #[inline]
-    fn probcut(
-        &mut self,
-        position: &Position,
-        beta: i32,
-        depth: i32,
-        ply: usize,
-        static_eval: i32,
-        hit: Option<Entry>,
-        cut: bool,
-    ) -> Option<i32> {
-        let raised = beta + p::probcut_margin();
-        if p::use_probcut() == 0
-            || depth < p::probcut_depth()
-            || is_decisive(beta)
-            || hit.is_some_and(|e| e.depth >= depth - 3 && e.score < raised)
-        {
-            return None;
-        }
-        let first = hit.map_or(Move::NONE, |e| e.best);
-        let mut picker = Picker::new(self.stack_base(ply), first, raised - static_eval, false);
-        let context = QuietContext {
-            threats: Bitboard::EMPTY,
-            earlier: [0; 3],
-        };
-        while let Some(m) = picker.next(
-            &mut self.worker.moves,
-            position,
-            &self.worker.histories,
-            &context,
-        ) {
-            if !position.exchange_gains(m, raised - static_eval) {
-                continue;
-            }
-            self.claim_stack(ply, picker.end());
-            let mut next = *position;
-            self.enter(position, &mut next, m, ply);
-            let mut score =
-                -self.quiesce::<false>(&next, -raised, 1 - raised, ply + 1, picker.end(), true);
-            if score >= raised {
-                score = -self.node::<false>(&next, -raised, 1 - raised, depth - 4, ply + 1, !cut);
-            }
-            self.leave();
-            if self.halted {
-                return None;
-            }
-            if score >= raised {
-                self.shared.table.store(
-                    position.key(),
-                    ply,
-                    Entry {
-                        best: m,
-                        score,
-                        eval: NO_SCORE,
-                        depth: depth - 3,
-                        bound: Bound::Lower,
-                        on_pv: false,
-                    },
-                );
-                return Some(if is_decisive(score) {
-                    score
-                } else {
-                    score - p::probcut_margin()
-                });
             }
         }
         None
@@ -691,7 +595,7 @@ impl<E: Evaluator, H: Host> Search<'_, '_, '_, E, H> {
 
             if !is_root && !is_loss(best) && position.has_pieces(position.turn()) {
                 let shallow = (depth - reduction / 1024).max(0);
-                if !noisy && Self::skips_quiet(node, count, shallow, history, &mut picker, alpha) {
+                if !noisy && Self::skips_quiet(node, count, shallow, history, &mut picker) {
                     continue;
                 }
                 let margin = if noisy {
@@ -806,24 +710,11 @@ impl<E: Evaluator, H: Host> Search<'_, '_, '_, E, H> {
         shallow: i32,
         history: i32,
         picker: &mut Picker,
-        alpha: i32,
     ) -> bool {
         let depth = node.depth;
         let limit = (p::move_count_base() + depth * depth * p::move_count_scale() / 100)
             / (2 - i32::from(node.improving));
         if p::use_move_count() != 0 && i32::try_from(count).unwrap_or(i32::MAX) > limit {
-            picker.skip_quiets();
-            return true;
-        }
-        if p::use_futility() != 0
-            && shallow <= p::futility_depth()
-            && !node.in_check
-            && node.static_eval
-                + p::futility_base()
-                + p::futility_margin() * shallow
-                + history / p::futility_history().max(1) / 4
-                <= alpha
-        {
             picker.skip_quiets();
             return true;
         }
@@ -942,8 +833,8 @@ impl<E: Evaluator, H: Host> Search<'_, '_, '_, E, H> {
         }
     }
 
-    /// Searches captures until the position is quiet enough to evaluate. `entered` is set when the
-    /// main search calls this.
+    /// Searches captures until the position is quiet enough to evaluate. The hash table does not
+    /// help here: positions in the middle of an exchange hardly ever come up again.
     fn quiesce<const PV: bool>(
         &mut self,
         position: &Position,
@@ -951,7 +842,6 @@ impl<E: Evaluator, H: Host> Search<'_, '_, '_, E, H> {
         beta: i32,
         ply: usize,
         base: usize,
-        entered: bool,
     ) -> i32 {
         self.count_node();
         if self.halted {
@@ -972,52 +862,20 @@ impl<E: Evaluator, H: Host> Search<'_, '_, '_, E, H> {
                 self.fresh_eval(position, ply)
             };
         }
-        // Positions in the middle of an exchange hardly ever come up again.
-        let uses_table = p::use_quiescence_hash() > i32::from(!entered);
-        let hit = if uses_table {
-            self.shared.table.probe(position.key(), ply)
-        } else {
-            None
-        };
-        if !PV
-            && let Some(entry) = hit
-            && entry.score != NO_SCORE
-            && entry.bound.settles(entry.score, beta)
-        {
-            return entry.score;
-        }
-
-        let start_alpha = alpha;
-        let mut raw = NO_SCORE;
         let mut best = mated_at(ply);
-        let mut floor = -INFINITE;
         if !in_check {
-            raw = match hit {
-                Some(entry) if entry.eval != NO_SCORE => entry.eval,
-                _ => self.worker.eval.evaluate(position),
-            };
-            best = self.refine(position, raw, ply);
-            if let Some(entry) = hit
-                && entry.score != NO_SCORE
-                && !is_decisive(entry.score)
-                && entry.bound.settles(entry.score, best + 1)
-            {
-                best = entry.score;
-            }
+            best = self.fresh_eval(position, ply);
             if best >= beta {
                 return best;
             }
             alpha = alpha.max(best);
-            floor = best + p::quiescence_futility();
         }
 
-        let first = hit.map_or(Move::NONE, |e| e.best);
-        let mut picker = Picker::new(base, first, 0, in_check);
+        let mut picker = Picker::new(base, Move::NONE, 0, in_check);
         let context = QuietContext {
             threats: Bitboard::EMPTY,
             earlier: self.earlier(ply),
         };
-        let mut best_move = Move::NONE;
         while let Some(m) = picker.next(
             &mut self.worker.moves,
             position,
@@ -1025,14 +883,6 @@ impl<E: Evaluator, H: Host> Search<'_, '_, '_, E, H> {
             &context,
         ) {
             if !is_loss(best) {
-                if p::use_quiescence_futility() != 0
-                    && !in_check
-                    && floor <= alpha
-                    && !position.exchange_gains(m, 1)
-                {
-                    best = best.max(floor);
-                    continue;
-                }
                 if p::use_quiescence_exchange() != 0 && !position.exchange_gains(m, 0) {
                     continue;
                 }
@@ -1043,7 +893,7 @@ impl<E: Evaluator, H: Host> Search<'_, '_, '_, E, H> {
             }
             let mut next = *position;
             self.enter(position, &mut next, m, ply);
-            let score = -self.quiesce::<PV>(&next, -beta, -alpha, ply + 1, picker.end(), false);
+            let score = -self.quiesce::<PV>(&next, -beta, -alpha, ply + 1, picker.end());
             self.leave();
             if self.halted {
                 return DRAW;
@@ -1051,7 +901,6 @@ impl<E: Evaluator, H: Host> Search<'_, '_, '_, E, H> {
             if score > best {
                 best = score;
                 if score > alpha {
-                    best_move = m;
                     if PV {
                         let rest = self.worker.lines[ply + 1];
                         self.worker.lines[ply].set(m, &rest);
@@ -1064,27 +913,6 @@ impl<E: Evaluator, H: Host> Search<'_, '_, '_, E, H> {
             }
         }
 
-        if uses_table {
-            let bound = if best >= beta {
-                Bound::Lower
-            } else if PV && best > start_alpha {
-                Bound::Exact
-            } else {
-                Bound::Upper
-            };
-            self.shared.table.store(
-                position.key(),
-                ply,
-                Entry {
-                    best: best_move,
-                    score: best,
-                    eval: raw,
-                    depth: 0,
-                    bound,
-                    on_pv: hit.is_some_and(|e| e.on_pv),
-                },
-            );
-        }
         best
     }
 
