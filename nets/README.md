@@ -13,7 +13,8 @@ length of training matter more than anything else we tried; see below.
 | first | 961,011 games of the piece-square evaluation, 88 million usable positions | 800 million, trust 0.4 | +246 ± 53 Elo over that evaluation |
 | t80-200 | the same games | 200 million | about +200 over `first`: +164 for less training and more trust, then +23 and +13 for better values of both |
 | two | 677,360 games of `first`, 60 million positions | 150 million | +154 ± 31 over t80-200, +332 ± 48 over `first` |
-| **three** | those and 256,000 games of t80 (22 million positions) | 200 million | +24 ± 12 over `two`. This is `rage.net` |
+| three | those and 256,000 games of t80 (22 million positions) | 200 million | +24 ± 12 over `two` |
+| **four** | those and 382,000 games of `two` (31 million positions) | 260 million | +55 ± 18 over `three`. This is `rage.net` |
 
 ## What we learned
 

@@ -531,12 +531,11 @@ impl Session<'_> {
             Command::Perft(depth) => self.perft(depth),
             Command::Display => self.display(),
             Command::Eval => return Ask::Eval,
+            Command::Bench => say(format_args!(
+                "info string start the program as `rage-chess bench`\n"
+            )),
             // Without a search there is nothing to stop.
-            Command::Bench
-            | Command::Debug(_)
-            | Command::Stop
-            | Command::PonderHit
-            | Command::Nothing => {}
+            Command::Debug(_) | Command::Stop | Command::PonderHit | Command::Nothing => {}
         }
         Ask::Nothing
     }

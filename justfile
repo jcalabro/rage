@@ -153,6 +153,10 @@ compare-times *options: lab
 confirm new old test="0,5" *options: lab
     data/lab/bin/rage-lab match --new data/lab/bin/{{new}} --old data/lab/bin/{{old}} --time 10+0.1 --test {{test}} --log lab/results.jsonl --faults data/lab/faults.txt --progress 60 {{options}}
 
+# Every night: do the changes since the last confirmed version hold at a slow time control?
+nightly *options: lab
+    ./scripts/nightly.sh {{options}}
+
 # How much faster is `new` than `old`?
 speed new old *options: lab
     data/lab/bin/rage-lab speed --new data/lab/bin/{{new}} --old data/lab/bin/{{old}} {{options}}
