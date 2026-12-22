@@ -17,10 +17,14 @@ if [ -n "$revision" ]; then
     git worktree add -q --detach "$source" "$revision"
 fi
 flags=$(./scripts/env.sh default python3 scripts/rustflags.py "$cpu")
-CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=$flags \
-    RUSTC_WRAPPER=$PWD/scripts/rustc_old_start.sh ./scripts/env.sh default \
-    cargo build -q --release --bin "$program" --features "$features" \
-    --manifest-path "$source/Cargo.toml" --target-dir "$built"
+env=$PWD/scripts/env.sh wrapper=$PWD/scripts/rustc_old_start.sh
+# Cargo takes its settings, and with them the network, from the folder it runs in.
+(
+    cd "$source"
+    CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=$flags RUSTC_WRAPPER=$wrapper \
+        "$env" default cargo build -q --release --bin "$program" --features "$features" \
+        --target-dir "$built"
+)
 mkdir -p data/lab/bin
 # A running engine keeps its old file; writing over it would fail.
 cp --remove-destination "$built/x86_64-unknown-linux-gnu/release/$program" "data/lab/bin/$name"
