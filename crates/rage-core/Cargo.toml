@@ -20,5 +20,17 @@ bench = false
 
 [dependencies]
 
+[dev-dependencies]
+carbyne-sys.workspace = true
+rage-testkit.workspace = true
+
+[[test]]
+name = "rules"
+harness = false
+
+[[bench]]
+name = "perft"
+harness = false
+
 [lints]
 workspace = true

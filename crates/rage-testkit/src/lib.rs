@@ -4,6 +4,8 @@
 #![forbid(unsafe_code)]
 
 mod harness;
+pub mod positions;
+pub mod reference;
 
 pub use carbyne_prop::PropRng as Rng;
 pub use harness::{Failed, Outcome, Test, Tester, run};

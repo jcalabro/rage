@@ -14,6 +14,7 @@ categories = ["games", "no-std"]
 publish = false
 
 [workspace.dependencies]
+rage-core = { path = "crates/rage-core" }
 rage-testkit = { path = "crates/rage-testkit" }
 
 # carbyne is pinned to a pushed revision. To try a local change, pass
@@ -138,7 +139,6 @@ mem_forget = "deny"
 missing_asserts_for_indexing = "deny"
 missing_safety_doc = "deny"
 mixed_read_write_in_expression = "deny"
-multiple_inherent_impl = "deny"
 multiple_unsafe_ops_per_block = "deny"
 needless_raw_strings = "deny"
 non_zero_suggestions = "deny"
@@ -182,4 +182,6 @@ missing_panics_doc = "allow"
 module_name_repetitions = "allow"
 multiple_crate_versions = "allow"
 redundant_pub_crate = "allow"
+similar_names = "allow"
+many_single_char_names = "allow"
 cargo_common_metadata = "allow"

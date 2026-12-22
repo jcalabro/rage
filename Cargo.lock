@@ -176,6 +176,10 @@ dependencies = [
 [[package]]
 name = "rage-core"
 version = "0.1.0"
+dependencies = [
+ "carbyne-sys",
+ "rage-testkit",
+]
 
 [[package]]
 name = "rage-lab"

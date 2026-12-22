@@ -1,0 +1,57 @@
+use core::marker::PhantomData;
+use core::ops::{Index, IndexMut};
+
+/// A type that can index a [`Table`]. `index` must be below the table's length.
+pub trait Key: Copy {
+    fn index(self) -> usize;
+}
+
+/// A fixed table indexed by a typed key.
+///
+/// The length is a power of two and the index is masked, so a lookup can neither panic nor read
+/// the wrong table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Table<K, T, const N: usize> {
+    items: [T; N],
+    key: PhantomData<K>,
+}
+
+impl<K, T, const N: usize> Table<K, T, N> {
+    #[must_use]
+    pub const fn new(items: [T; N]) -> Self {
+        const {
+            assert!(
+                N.is_power_of_two(),
+                "a table's length must be a power of two"
+            );
+        }
+        Self {
+            items,
+            key: PhantomData,
+        }
+    }
+
+    /// The entries in index order.
+    #[must_use]
+    pub const fn as_array(&self) -> &[T; N] {
+        &self.items
+    }
+}
+
+impl<K: Key, T, const N: usize> Index<K> for Table<K, T, N> {
+    type Output = T;
+
+    #[inline]
+    #[expect(clippy::indexing_slicing, reason = "the mask keeps the index in range")]
+    fn index(&self, index: K) -> &T {
+        &self.items[index.index() & (N - 1)]
+    }
+}
+
+impl<K: Key, T, const N: usize> IndexMut<K> for Table<K, T, N> {
+    #[inline]
+    #[expect(clippy::indexing_slicing, reason = "the mask keeps the index in range")]
+    fn index_mut(&mut self, index: K) -> &mut T {
+        &mut self.items[index.index() & (N - 1)]
+    }
+}

@@ -32,9 +32,17 @@ pub struct Tester {
     seed: u64,
     only_case: Option<u32>,
     scale: u32,
+    verbose: bool,
 }
 
 impl Tester {
+    /// Prints a remark if `RAGE_TIMES` asks for details.
+    pub fn note(&self, what: fmt::Arguments<'_>) {
+        if self.verbose {
+            say(format_args!("     note  {}: {what}\n", self.name));
+        }
+    }
+
     /// Fails the test with a message unless `ok` holds.
     pub fn ensure(&self, ok: bool, why: fmt::Arguments<'_>) -> Outcome {
         if ok {
@@ -124,6 +132,7 @@ pub fn run(args: ProcessArgs, suite: &str, tests: &[Test]) -> i32 {
                 seed,
                 only_case,
                 scale,
+                verbose: slow,
             };
             let start = monotonic_nanos().unwrap_or(0);
             if (test.run)(&tester).is_err() {

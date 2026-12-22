@@ -51,3 +51,18 @@ build:
 # Check that the play binary is static, position independent and has no writable code
 binary: build
     {{env}} python3 scripts/check_binary.py target/{{target}}/release/rage-chess
+
+# Move generator speed in the play build
+bench-perft cpu="x86-64-v3":
+    CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="$({{env}} python3 scripts/rustflags.py {{cpu}})" {{env}} cargo bench -q -p rage-core --bench perft --target-dir target/{{cpu}}
+
+# Compare the rules with the reference implementation for about `millions` million plies, on all cores
+soak-rules millions="1000" seed="1":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    {{env}} cargo test -q -p rage-core --profile armed --no-run
+    bin=$({{env}} python3 scripts/newest.py armed rules)
+    scale=$(( {{millions}} * 1000000 / 32 / 62000 + 1 ))
+    seq 32 | RAGE_SCALE=$scale RAGE_TIMES=1 xargs -P 32 -I{} env RAGE_SEED=$(( {{seed}} * 1000 )){} nice "$bin" agrees > target/soak-rules.log 2>&1 || true
+    grep -h FAIL -A1 target/soak-rules.log && exit 1
+    awk '/plies compared/ { n += $3 } END { printf "%.0f million plies compared, no difference\n", n / 1e6 }' target/soak-rules.log
