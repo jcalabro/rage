@@ -19,10 +19,10 @@ use rage_search::{
 use rage_uci::{Change, Command, Go, OptionError, Options, parse, write_best_move};
 
 use crate::inbox::{Inbox, LONGEST_LINE, Line, Read};
-use crate::memory::{available_bytes, lazy_map, lazy_stack};
 use crate::output::{Reply, say, send};
 use crate::screen::Screen;
 use crate::setup::{Game, words};
+use rage_os::{available_bytes, lazy_map, lazy_stack};
 
 /// The exit code of a worker whose search would not stop.
 const STUCK: i32 = 70;

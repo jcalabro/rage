@@ -2,10 +2,373 @@
 #![no_std]
 #![no_main]
 
-use carbyne_sys::{ProcessArgs, write_stderr_all};
+use core::fmt::Write as _;
+use core::sync::atomic::AtomicU32;
+
+use carbyne_sys::{ProcessArgs, write_stdout_all};
+use rage_core::Text;
+use rage_lab::{
+    Book, Bounds, Factor, Limit, MAX_FACTORS, Plan, Player, Referee, Setup, Verdict, Watchdog,
+    compare_speed, run, simulate,
+};
+use rage_os::{append_file, ignore_broken_pipes, lazy_map, read_file};
+use rage_uci::parse_int;
 
 carbyne_sys::entry!(main);
 
-fn main(_args: ProcessArgs) -> i32 {
-    i32::from(write_stderr_all(b"usage: rage-lab <command>\n").is_err()) + 2
+const HELP: &str = "\
+rage-lab match  --new PATH --old PATH   play one engine against another
+rage-lab batch  --engine PATH --try Option=Value [--try ...]
+                                        test up to 16 changes in the same games
+rage-lab speed  --new PATH --old PATH   compare the speed of the bench
+rage-lab errors                         simulate how often the sequential test is wrong
+
+for match and batch:
+  --book FILE           openings, one FEN a line
+  --time 1+0.01         seconds for the game and for each move
+  --nodes N             nodes for each move instead of a clock
+  --pairs N             the most pairs of games to play
+  --test LOW,HIGH       stop when it is clear which difference in nElo is closer
+  --risk ALPHA,BETA     error rates of the test (0.05,0.05)
+  --slots N             games at the same time (30)
+  --option Name=Value   for both engines; --new-option and --old-option for one
+  --new-arg, --old-arg  an argument to start the engine with
+  --seed N, --log FILE, --faults FILE, --progress SECONDS, --note TEXT
+for speed:
+  --depth N (13), --rounds N (64), --lanes N (8)
+";
+const BOOK_BYTES: usize = 64 << 20;
+
+fn main(args: ProcessArgs) -> i32 {
+    ignore_broken_pipes();
+    let outcome = match args.arg(1) {
+        Some(b"match" | b"batch") => play(args),
+        Some(b"speed") => speed(args),
+        Some(b"errors") => errors(args),
+        _ => Err("see the commands above"),
+    };
+    match outcome {
+        Ok(code) => code,
+        Err(why) => {
+            if args.arg(1).is_none_or(|a| a == b"--help") {
+                say(format_args!("{HELP}"));
+            }
+            say(format_args!("{why}\n"));
+            2
+        }
+    }
+}
+
+fn say(what: core::fmt::Arguments<'_>) {
+    let mut text = Text::<4096>::new();
+    match text
+        .write_fmt(what)
+        .map(|()| write_stdout_all(text.as_bytes()))
+    {
+        Ok(_) | Err(_) => {}
+    }
+}
+
+/// The value after the `nth` occurrence of a flag.
+fn flag(args: ProcessArgs, name: &[u8], nth: usize) -> Option<&'static [u8]> {
+    let mut left = nth;
+    for at in 2..args.argc() {
+        if args.arg(at) == Some(name) {
+            if left == 0 {
+                return args.arg(at + 1);
+            }
+            left -= 1;
+        }
+    }
+    None
+}
+
+fn number(args: ProcessArgs, name: &[u8], default: usize) -> Result<usize, &'static str> {
+    flag(args, name, 0).map_or(Ok(default), |text| {
+        parse_int(text)
+            .and_then(|n| usize::try_from(n).ok())
+            .ok_or("a number is malformed")
+    })
+}
+
+fn decimal(text: &[u8]) -> Result<f64, &'static str> {
+    str::from_utf8(text)
+        .ok()
+        .and_then(|t| t.parse().ok())
+        .ok_or("a decimal number is malformed")
+}
+
+/// Splits `a,b` or `a+b` into two numbers.
+fn two(text: &[u8], mark: u8) -> Result<(f64, f64), &'static str> {
+    let at = text.iter().position(|b| *b == mark);
+    let at = at.ok_or("two numbers were expected")?;
+    let (first, rest) = text
+        .split_at_checked(at)
+        .ok_or("two numbers were expected")?;
+    Ok((decimal(first)?, decimal(rest.get(1..).unwrap_or_default())?))
+}
+
+fn setup(
+    args: ProcessArgs,
+    path: &'static [u8],
+    argument: &[u8],
+    own: &[u8],
+) -> Result<Setup<'static>, &'static str> {
+    let mut setup = Setup::new(path);
+    setup.argument = flag(args, argument, 0);
+    for name in [b"--option", own] {
+        for nth in 0.. {
+            let Some(option) = flag(args, name, nth) else {
+                break;
+            };
+            if !setup.add_option(option) {
+                return Err("too many options");
+            }
+        }
+    }
+    Ok(setup)
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "times are a few hours at most"
+)]
+fn play(args: ProcessArgs) -> Result<i32, &'static str> {
+    let engine = flag(args, b"--engine", 0);
+    let new = flag(args, b"--new", 0)
+        .or(engine)
+        .ok_or("--new is missing")?;
+    let old = flag(args, b"--old", 0)
+        .or(engine)
+        .ok_or("--old is missing")?;
+    let mut map = lazy_map(BOOK_BYTES + (8 << 20), args.page_size(), false)
+        .map_err(|_error| "not enough memory")?;
+    let mut arena = map.arena();
+    let buffer = arena
+        .alloc_zeroed::<u8>(BOOK_BYTES)
+        .map_err(|_error| "not enough memory")?;
+    let path = flag(args, b"--book", 0).unwrap_or(b"data/books/UHO_Lichess_4852_v1.epd");
+    let book =
+        Book::new(read_file(path, buffer).ok_or("the book cannot be read; try `just fetch`")?);
+    if book.is_empty() {
+        return Err("the book is empty");
+    }
+    let limit = if let Some(nodes) = flag(args, b"--nodes", 0) {
+        Limit::Nodes(
+            parse_int(nodes)
+                .and_then(|n| u64::try_from(n).ok())
+                .ok_or("--nodes needs a number")?,
+        )
+    } else {
+        let (base, increment) = two(flag(args, b"--time", 0).unwrap_or(b"1+0.01"), b'+')?;
+        Limit::Clock {
+            base: (base * 1e9) as i64,
+            increment: (increment * 1e9) as i64,
+        }
+    };
+    let (alpha, beta) = two(flag(args, b"--risk", 0).unwrap_or(b"0.05,0.05"), b',')?;
+    let bounds = match flag(args, b"--test", 0) {
+        None => None,
+        Some(text) => {
+            let (low, high) = two(text, b',')?;
+            Some(Bounds {
+                low,
+                high,
+                alpha,
+                beta,
+            })
+        }
+    };
+    let new = setup(args, new, b"--new-arg", b"--new-option")?;
+    let mut plan = Plan {
+        new,
+        old: setup(args, old, b"--old-arg", b"--old-option")?,
+        book,
+        seed: number(args, b"--seed", 1)? as u64,
+        referee: Referee::new(limit),
+        factors: [None; MAX_FACTORS],
+        bounds,
+        slots: number(args, b"--slots", 30)?,
+        faults: flag(args, b"--faults", 0),
+        progress: number(args, b"--progress", 0)? as u64,
+    };
+    read_factors(args, &mut plan)?;
+    let pairs = number(args, b"--pairs", 50_000)?.clamp(1, 1_000_000);
+    let words = arena
+        .alloc_zeroed::<AtomicU32>(pairs)
+        .map_err(|_error| "not enough memory")?;
+    let report = run(args, &plan, words).ok_or("the clock does not work")?;
+
+    let count = plan.factors.iter().flatten().count();
+    #[expect(clippy::cast_precision_loss, reason = "shown in whole seconds")]
+    let seconds = report.nanos as f64 / 1e9;
+    let mut accepted = 0;
+    for k in 0..count.max(1) {
+        let (Some(result), Some(verdict)) = (report.results.get(k), report.verdicts.get(k)) else {
+            break;
+        };
+        accepted += i32::from(*verdict == Verdict::Accept);
+        let factor = plan.factors.iter().flatten().nth(k);
+        let mut name = Text::<96>::new();
+        let named = match factor {
+            Some(f) => write!(name, "{}={}", ascii(f.name), ascii(f.on)),
+            None => write!(name, "new against old"),
+        };
+        if named.is_err() {
+            name.clear();
+        }
+        let e = result.estimate();
+        let ratio = bounds.map_or(0.0, |b| result.log_ratio(b.low, b.high));
+        let mut line = Text::<1024>::new();
+        let wrote = writeln!(
+            line,
+            "{name}: {:+.1} ± {:.1} nElo, {:+.1} ± {:.1} Elo, {} games, pairs {}, llr {ratio:+.2}, {verdict}",
+            e.nelo,
+            e.nelo_margin,
+            e.elo,
+            e.elo_margin,
+            result.pairs() * 2,
+            result.text(),
+        );
+        if wrote.is_ok() {
+            say(format_args!("{line}"));
+        }
+        if let Some(path) = flag(args, b"--log", 0) {
+            log(
+                args,
+                path,
+                name.as_str(),
+                &report.results,
+                k,
+                *verdict,
+                seconds,
+            )?;
+        }
+    }
+    say(format_args!(
+        "{} games in {seconds:.0} s, {} faults\n",
+        report.pairs * 2,
+        report.faults
+    ));
+    Ok(if report.faults > 0 {
+        3
+    } else {
+        i32::from(bounds.is_some() && accepted == 0)
+    })
+}
+
+fn ascii(text: &[u8]) -> &str {
+    str::from_utf8(text).unwrap_or("?")
+}
+
+/// Appends one line of JSON for each result.
+fn log(
+    args: ProcessArgs,
+    path: &[u8],
+    name: &str,
+    results: &[rage_lab::Penta; MAX_FACTORS],
+    k: usize,
+    verdict: Verdict,
+    seconds: f64,
+) -> Result<(), &'static str> {
+    let result = results.get(k).ok_or("no such result")?;
+    let e = result.estimate();
+    let text = |name: &[u8]| ascii(flag(args, name, 0).unwrap_or_default());
+    let mut line = Text::<2048>::new();
+    writeln!(
+        line,
+        "{{\"note\":\"{}\",\"change\":\"{name}\",\"time\":\"{}\",\"nodes\":\"{}\",\"test\":\"{}\",\"nelo\":{:.2},\"margin\":{:.2},\"elo\":{:.2},\"pairs\":{},\"verdict\":\"{verdict}\",\"seconds\":{seconds:.0}}}",
+        text(b"--note"),
+        text(b"--time"),
+        text(b"--nodes"),
+        text(b"--test"),
+        e.nelo,
+        e.nelo_margin,
+        e.elo,
+        result.text(),
+    )
+    .map_err(|_error| "a log line is too long")?;
+    if append_file(path, line.as_bytes()) {
+        Ok(())
+    } else {
+        Err("the log cannot be written")
+    }
+}
+
+/// Reads the changes of a batch and asks the engine for the value each option has without them.
+fn read_factors(args: ProcessArgs, plan: &mut Plan<'_>) -> Result<(), &'static str> {
+    if flag(args, b"--try", 0).is_none() {
+        return Ok(());
+    }
+    let watchdog = Watchdog::new();
+    let mut player = Player::new(args, &plan.new, &watchdog);
+    if !player.prepare() {
+        return Err("the engine does not start");
+    }
+    for (nth, slot) in plan.factors.iter_mut().enumerate() {
+        let Some(change) = flag(args, b"--try", nth) else {
+            break;
+        };
+        let at = change
+            .iter()
+            .position(|b| *b == b'=')
+            .ok_or("--try needs Option=Value")?;
+        let (name, on) = change
+            .split_at_checked(at)
+            .ok_or("--try needs Option=Value")?;
+        *slot = Some(Factor {
+            name,
+            on: on.get(1..).unwrap_or_default(),
+            off: player
+                .default_of(name)
+                .ok_or("the engine has no such option")?,
+        });
+    }
+    player.quit();
+    if flag(args, b"--try", MAX_FACTORS).is_some() {
+        return Err("too many changes in one batch");
+    }
+    Ok(())
+}
+
+fn speed(args: ProcessArgs) -> Result<i32, &'static str> {
+    let result = compare_speed(
+        args,
+        flag(args, b"--new", 0).ok_or("--new is missing")?,
+        flag(args, b"--old", 0).ok_or("--old is missing")?,
+        flag(args, b"--depth", 0).unwrap_or(b"13"),
+        number(args, b"--rounds", 64)?,
+        number(args, b"--lanes", 8)?,
+    )
+    .ok_or("a bench failed")?;
+    let [new, old] = result.nodes;
+    say(format_args!(
+        "{:+.2} % ± {:.2} % ({} rounds){}\n",
+        result.gain * 100.0,
+        result.margin * 100.0,
+        result.rounds,
+        if new == old { "" } else { ", different trees" }
+    ));
+    Ok(0)
+}
+
+fn errors(args: ProcessArgs) -> Result<i32, &'static str> {
+    let trials = number(args, b"--trials", 20_000)? as u64;
+    let (low, high) = two(flag(args, b"--test", 0).unwrap_or(b"0,8"), b',')?;
+    let (alpha, beta) = two(flag(args, b"--risk", 0).unwrap_or(b"0.05,0.05"), b',')?;
+    let bounds = Bounds {
+        low,
+        high,
+        alpha,
+        beta,
+    };
+    for truth in [low, f64::midpoint(low, high), high] {
+        let seen = simulate(args, &bounds, truth, trials, 1);
+        say(format_args!(
+            "true difference {truth:+.1} nElo: accepted {:.2} %, {:.0} games on average\n",
+            seen.accepted * 100.0,
+            seen.mean_games
+        ));
+    }
+    Ok(0)
 }

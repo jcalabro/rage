@@ -25,7 +25,20 @@ test = false
 bench = false
 
 [dependencies]
+carbyne-alloc.workspace = true
+carbyne-math.workspace = true
+carbyne-runtime.workspace = true
 carbyne-sys.workspace = true
+rage-core.workspace = true
+rage-os.workspace = true
+rage-uci.workspace = true
+
+[dev-dependencies]
+rage-testkit.workspace = true
+
+[[test]]
+name = "lab"
+harness = false
 
 [lints]
 workspace = true

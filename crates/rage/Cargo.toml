@@ -35,6 +35,7 @@ carbyne-alloc.workspace = true
 carbyne-runtime.workspace = true
 carbyne-sys.workspace = true
 rage-core.workspace = true
+rage-os.workspace = true
 rage-search.workspace = true
 rage-uci.workspace = true
 

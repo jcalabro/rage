@@ -1,3 +1,21 @@
-//! Match runner, statistics and speed comparison.
+//! Playing engines against each other and deciding what the results mean.
 #![no_std]
 #![forbid(unsafe_code)]
+
+mod book;
+mod game;
+mod player;
+mod random;
+mod run;
+mod simulate;
+mod speed;
+mod stats;
+
+pub use book::Book;
+pub use game::{Ending, Finish, Limit, Referee};
+pub use player::{Player, Reply, Setup, Watchdog};
+pub use random::Random;
+pub use run::{Factor, MAX_FACTORS, Plan, Report, run};
+pub use simulate::{Behaviour, simulate};
+pub use speed::{Speedup, compare_speed};
+pub use stats::{Bounds, Estimate, Penta, Verdict, decide};

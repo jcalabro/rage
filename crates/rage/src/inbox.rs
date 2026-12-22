@@ -2,7 +2,7 @@ use carbyne_sys::Fd;
 use carbyne_sys::os::fs;
 use core::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 
-use crate::sync::Signal;
+use rage_os::Signal;
 
 /// Lines longer than this are refused. A game of 100,000 moves still fits.
 pub(crate) const LONGEST_LINE: usize = 1 << 20;

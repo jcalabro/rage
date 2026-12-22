@@ -1,9 +1,10 @@
 use carbyne_alloc::{HugePagePolicy, MapConfig, MapError, MemoryMap, PrefaultPolicy};
 use carbyne_runtime::thread::ThreadStack;
-use carbyne_sys::os::fs::{self, OpenFlags, ResolveMode};
+
+use crate::read_file;
 
 /// Memory that costs nothing until it is touched.
-pub(crate) fn lazy_map(bytes: usize, page_size: usize, huge: bool) -> Result<MemoryMap, MapError> {
+pub fn lazy_map(bytes: usize, page_size: usize, huge: bool) -> Result<MemoryMap, MapError> {
     let config = MapConfig {
         prefault: PrefaultPolicy::Lazy,
         huge_pages: if huge {
@@ -17,26 +18,16 @@ pub(crate) fn lazy_map(bytes: usize, page_size: usize, huge: bool) -> Result<Mem
 }
 
 /// A thread stack whose pages appear as they are used.
-pub(crate) fn lazy_stack(bytes: usize, page_size: usize) -> Option<ThreadStack> {
+#[must_use]
+pub fn lazy_stack(bytes: usize, page_size: usize) -> Option<ThreadStack> {
     ThreadStack::from_memory_map(lazy_map(bytes, page_size, false).ok()?).ok()
 }
 
 /// How much memory the system could still give us, if it says.
-pub(crate) fn available_bytes() -> Option<usize> {
-    let file = fs::open_at(
-        None,
-        c"/proc/meminfo",
-        OpenFlags::READ,
-        ResolveMode::NONE,
-        0,
-    )
-    .ok()?;
+#[must_use]
+pub fn available_bytes() -> Option<usize> {
     let mut text = [0_u8; 1024];
-    let got = fs::read(file, &mut text);
-    match fs::close(file) {
-        Ok(()) | Err(_) => {}
-    }
-    let text = text.get(..got.ok()?)?;
+    let text = read_file(b"/proc/meminfo", &mut text)?;
     let line = text
         .split(|b| *b == b'\n')
         .find_map(|line| line.strip_prefix(b"MemAvailable:"))?;
@@ -44,6 +35,6 @@ pub(crate) fn available_bytes() -> Option<usize> {
         .trim_ascii_start()
         .split(|b| *b == b' ')
         .next()
-        .and_then(rage_uci::parse_int)?;
-    usize::try_from(kilobytes).ok()?.checked_mul(1024)
+        .and_then(|digits| str::from_utf8(digits).ok()?.parse::<usize>().ok())?;
+    kilobytes.checked_mul(1024)
 }

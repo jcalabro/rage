@@ -7,23 +7,19 @@
 
 use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
 
-use carbyne_runtime::process::{ExecutableSpec, ProcessCommand, SpawnedChild, StdioSpec};
 use carbyne_runtime::thread::{ThreadConfig, scope};
-use carbyne_sys::os::{fs, signal::Signal as OsSignal, signal::SignalSet, wait};
+use carbyne_sys::os::fs;
 use carbyne_sys::{Fd, ProcessArgs, write_stdout_all};
 use rage_core::{MoveList, Text};
 use rage_uci::{Command, parse, write_best_move};
 
 use crate::inbox::{Inbox, LONGEST_LINE, Line, Read};
-use crate::memory::{lazy_map, lazy_stack};
 use crate::output::{Reply, say, send};
 use crate::setup::{Game, quick_move, words};
-use crate::sync::Signal;
+use rage_os::{Child, Signal, ignore_broken_pipes, lazy_map, lazy_stack, pause};
 
 const STACK: usize = 256 << 10;
 const OPTION_BYTES: usize = 1 << 16;
-/// Room for the arguments and environment of the child.
-const SPAWN_BYTES: usize = 4 << 20;
 const BATCH: usize = 1 << 16;
 /// How long the child may take to leave after it was told to quit.
 const FAREWELL_NANOS: u64 = 2_000_000_000;
@@ -45,7 +41,7 @@ pub(crate) fn run(args: ProcessArgs) -> Option<i32> {
     let mut relay_stack = lazy_stack(STACK, page)?;
     // Writing to a dead child must fail, not kill us.
     ignore_broken_pipes();
-    let mut child = Child::start(args)?;
+    let mut child = start(args)?;
     let inbox = Inbox::new(ring);
     scope(|s| {
         let reader = s.spawn(&mut reader_stack, ThreadConfig::new(), || {
@@ -61,7 +57,7 @@ pub(crate) fn run(args: ProcessArgs) -> Option<i32> {
             let gone = AtomicBool::new(false);
             let answers = debts.answers.load(Ordering::Relaxed);
             let leaving = scope(|s| {
-                let output = child.output;
+                let output = child.output();
                 let (debts, gone, signal) = (&debts, &gone, inbox.signal());
                 let relay = s.spawn(&mut relay_stack, ThreadConfig::new(), move || {
                     relay(output, debts);
@@ -82,7 +78,6 @@ pub(crate) fn run(args: ProcessArgs) -> Option<i32> {
                 }
                 leaving
             });
-            child.close();
             if leaving {
                 carbyne_sys::exit(0);
             }
@@ -91,8 +86,8 @@ pub(crate) fn run(args: ProcessArgs) -> Option<i32> {
             failures = if useful { 0 } else { failures + 1 };
             journal.settle(&debts);
             loop {
-                pause(failures);
-                if let Some(next) = Child::start(args) {
+                back_off(failures);
+                if let Some(next) = start(args) {
                     child = next;
                     break;
                 }
@@ -103,24 +98,15 @@ pub(crate) fn run(args: ProcessArgs) -> Option<i32> {
     })
 }
 
-fn ignore_broken_pipes() {
-    use carbyne_sys::os::linux::{block_signals, sigset_from_signal_set};
-    let pipe = SignalSet::empty().with(OsSignal::Pipe);
-    match block_signals(sigset_from_signal_set(pipe)) {
-        // If this fails a crash of the child can still take us along, as without a supervisor.
-        Ok(_) | Err(_) => {}
+/// Waits a little longer after every failure in a row, up to about a second.
+fn back_off(failures: u32) {
+    if failures > 1 {
+        pause(1_000_000 << failures.min(10));
     }
 }
 
-/// Waits a little longer after every failure in a row, up to about a second.
-fn pause(failures: u32) {
-    if failures > 1 {
-        let nanos = 1_000_000_u64 << failures.min(10);
-        let never = AtomicU32::new(0);
-        match wait::wait_on_u32(&never, 0, Some(nanos)) {
-            Ok(()) | Err(_) => {}
-        }
-    }
+fn start(args: ProcessArgs) -> Option<Child> {
+    Child::start(args, b"/proc/self/exe", &[b"rage-chess", b"--worker"])
 }
 
 fn await_flag(flag: &AtomicBool, signal: &Signal) {
@@ -131,71 +117,6 @@ fn await_flag(flag: &AtomicBool, signal: &Signal) {
             return;
         }
         signal.wait(seen, Some(step));
-    }
-}
-
-/// The engine process and our ends of its pipes.
-struct Child {
-    /// Dropping this reaps the child.
-    _process: SpawnedChild,
-    input: Fd,
-    output: Fd,
-    input_open: bool,
-}
-
-impl Child {
-    fn start(args: ProcessArgs) -> Option<Self> {
-        let mut scratch = lazy_map(SPAWN_BYTES, args.page_size(), false).ok()?;
-        let (their_input, input) = fs::pipe_cloexec().ok()?;
-        let (output, their_output) = fs::pipe_cloexec().ok()?;
-        let argv: [&[u8]; 2] = [b"rage-chess", b"--worker"];
-        let process = ProcessCommand::new(ExecutableSpec::Path(b"/proc/self/exe"), &argv)
-            .inherit_env_from(args)
-            .stdin(StdioSpec::Fd(their_input))
-            .stdout(StdioSpec::Fd(their_output))
-            .kill_on_parent_death(OsSignal::Kill)
-            .spawn_in(&mut scratch.arena());
-        close(their_input);
-        close(their_output);
-        let Ok(process) = process else {
-            close(input);
-            close(output);
-            return None;
-        };
-        Some(Self {
-            _process: process,
-            input,
-            output,
-            input_open: true,
-        })
-    }
-
-    /// Sends text. If the child is gone this does nothing; its death is noticed elsewhere.
-    fn send(&self, mut bytes: &[u8]) {
-        while self.input_open && !bytes.is_empty() {
-            match fs::write(self.input, bytes) {
-                Ok(sent @ 1..) => bytes = bytes.get(sent..).unwrap_or_default(),
-                Ok(0) | Err(_) => return,
-            }
-        }
-    }
-
-    fn close_input(&mut self) {
-        if self.input_open {
-            self.input_open = false;
-            close(self.input);
-        }
-    }
-
-    fn close(&mut self) {
-        self.close_input();
-        close(self.output);
-    }
-}
-
-fn close(fd: Fd) {
-    match fs::close(fd) {
-        Ok(()) | Err(_) => {}
     }
 }
 

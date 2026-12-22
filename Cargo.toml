@@ -16,12 +16,14 @@ publish = false
 [workspace.dependencies]
 rage-search = { path = "crates/rage-search" }
 rage-uci = { path = "crates/rage-uci" }
+rage-os = { path = "crates/rage-os" }
 rage-core = { path = "crates/rage-core" }
 rage-testkit = { path = "crates/rage-testkit" }
 
 # carbyne is pinned to a pushed revision. To try a local change, pass
 # `--config 'patch."https://github.com/jcalabro/carbyne".<crate>.path="../carbyne/crates/<crate>"'`.
 carbyne-alloc = { git = "https://github.com/jcalabro/carbyne", rev = "a2ccf872fd9788f05144e7c4b2090167e7cb6062" }
+carbyne-math = { git = "https://github.com/jcalabro/carbyne", rev = "a2ccf872fd9788f05144e7c4b2090167e7cb6062" }
 carbyne-prop = { git = "https://github.com/jcalabro/carbyne", rev = "a2ccf872fd9788f05144e7c4b2090167e7cb6062" }
 carbyne-runtime = { git = "https://github.com/jcalabro/carbyne", rev = "a2ccf872fd9788f05144e7c4b2090167e7cb6062" }
 carbyne-sys = { git = "https://github.com/jcalabro/carbyne", rev = "a2ccf872fd9788f05144e7c4b2090167e7cb6062" }

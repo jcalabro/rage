@@ -10,9 +10,9 @@ use rage_search::{
     Root, Shared, Tally, Worker,
 };
 
-use crate::memory::lazy_map;
 use crate::output::say;
 use crate::setup::Game;
+use rage_os::lazy_map;
 
 const HASH_BYTES: usize = 16 << 20;
 

@@ -1,0 +1,27 @@
+[package]
+name = "rage-os"
+description = "Memory, wake-ups, files and child processes for the binaries"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish.workspace = true
+autotests = false
+autobenches = false
+
+[lib]
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+carbyne-alloc.workspace = true
+carbyne-runtime.workspace = true
+carbyne-sys.workspace = true
+
+[lints]
+workspace = true

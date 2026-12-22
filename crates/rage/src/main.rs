@@ -7,13 +7,11 @@
 
 mod bench;
 mod inbox;
-mod memory;
 mod output;
 mod screen;
 mod session;
 mod setup;
 mod supervisor;
-mod sync;
 
 use carbyne_sys::ProcessArgs;
 use rage_uci::parse_int;
