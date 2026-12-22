@@ -18,7 +18,21 @@ test = false
 doctest = false
 bench = false
 
+[features]
+# Every search parameter becomes adjustable at run time.
+tune = []
+
 [dependencies]
+carbyne-sys.workspace = true
+rage-core.workspace = true
+
+[dev-dependencies]
+carbyne-alloc.workspace = true
+rage-testkit.workspace = true
+
+[[test]]
+name = "search"
+harness = false
 
 [lints]
 workspace = true

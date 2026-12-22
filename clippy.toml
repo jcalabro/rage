@@ -6,3 +6,5 @@ too-many-arguments-threshold = 9
 excessive-nesting-threshold = 6
 warn-on-all-wildcard-imports = true
 allow-indexing-slicing-in-tests = true
+# There is no heap to move buffers to; main and search stacks are megabytes large.
+array-size-threshold = 131072

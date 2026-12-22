@@ -67,6 +67,7 @@ soak-rules millions="1000" seed="1":
     grep -h FAIL -A1 target/soak-rules.log && exit 1
     awk '/plies compared/ { n += $3 } END { printf "%.0f million plies compared, no difference\n", n / 1e6 }' target/soak-rules.log
 
-# Mutation testing: does any test notice when a line of this crate is broken?
+# Mutation testing: does any test notice when a line of this crate is broken? A mutant that hangs
+# (exit code 3) was noticed too.
 mutants crate="rage-core" jobs="12":
-    nice {{env}} cargo mutants -p {{crate}} --profile mutants -j {{jobs}} --no-shuffle --colors never -o target/mutants --timeout 60
+    nice {{env}} cargo mutants -p {{crate}} --profile mutants -j {{jobs}} --no-shuffle --colors never -o target/mutants --timeout 60 || [ $? -eq 3 ]

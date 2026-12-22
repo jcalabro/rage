@@ -26,8 +26,17 @@ rage-testkit.workspace = true
 name = "engine"
 harness = false
 
+[features]
+# Every search parameter becomes a UCI option.
+tune = ["rage-search/tune"]
+
 [dependencies]
+carbyne-alloc.workspace = true
+carbyne-runtime.workspace = true
 carbyne-sys.workspace = true
+rage-core.workspace = true
+rage-search.workspace = true
+rage-uci.workspace = true
 
 [lints]
 workspace = true

@@ -1,0 +1,207 @@
+use rage_core::{Bitboard, Kind, Move, MoveSink, Position, Stage, Table};
+
+use crate::histories::Histories;
+use crate::params as p;
+
+/// A move and how promising it looks.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Scored {
+    pub m: Move,
+    pub score: i32,
+}
+
+/// One stack of moves for the whole line being searched. Each node uses the part above its
+/// parent's, so nothing has to be cleared or copied.
+pub(crate) type MoveStack = Table<usize, Scored, MOVE_STACK>;
+pub(crate) const MOVE_STACK: usize = 1 << 16;
+
+struct Pusher<'a> {
+    stack: &'a mut MoveStack,
+    end: usize,
+}
+
+impl MoveSink for Pusher<'_> {
+    #[inline]
+    fn push(&mut self, m: Move) {
+        self.stack[self.end] = Scored { m, score: 0 };
+        self.end += 1;
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    HashMove,
+    MakeNoisy,
+    GoodNoisy,
+    MakeQuiet,
+    Quiet,
+    BadNoisy,
+    Done,
+}
+
+/// Hands out the legal moves of a node, the most promising first, generating them only when
+/// they are needed.
+#[derive(Debug)]
+pub(crate) struct Picker {
+    step: Step,
+    hash_move: Move,
+    next: usize,
+    end: usize,
+    /// Captures that lose material are collected below this and come last.
+    bad_end: usize,
+    bad_next: usize,
+    /// What a capture must gain to count as good.
+    threshold: i32,
+    want_quiets: bool,
+}
+
+/// Where the quiet moves' scores come from.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct QuietContext {
+    pub threats: Bitboard,
+    pub earlier: [usize; 3],
+}
+
+const fn victim_value(kind: Kind) -> i32 {
+    match kind {
+        Kind::Pawn => 100,
+        Kind::Knight | Kind::Bishop => 320,
+        Kind::Rook => 500,
+        Kind::Queen => 950,
+        Kind::King => 0,
+    }
+}
+
+impl Picker {
+    /// `base` is the first free slot of the stack.
+    pub(crate) const fn new(base: usize, hash_move: Move, threshold: i32, quiets: bool) -> Self {
+        Self {
+            step: Step::HashMove,
+            hash_move,
+            next: base,
+            end: base,
+            bad_end: base,
+            bad_next: base,
+            threshold,
+            want_quiets: quiets,
+        }
+    }
+
+    /// The first slot that child nodes may use.
+    pub(crate) const fn end(&self) -> usize {
+        self.end
+    }
+
+    /// Leaves out the quiet moves not handed out yet.
+    pub(crate) const fn skip_quiets(&mut self) {
+        self.want_quiets = false;
+    }
+
+    pub(crate) fn next(
+        &mut self,
+        stack: &mut MoveStack,
+        position: &Position,
+        histories: &Histories<'_>,
+        quiet: &QuietContext,
+    ) -> Option<Move> {
+        loop {
+            match self.step {
+                Step::HashMove => {
+                    self.step = Step::MakeNoisy;
+                    let fits = self.want_quiets || position.is_noisy(self.hash_move);
+                    if self.hash_move.is_some() && fits && position.is_legal(self.hash_move) {
+                        return Some(self.hash_move);
+                    }
+                    self.hash_move = Move::NONE;
+                }
+                Step::MakeNoisy => {
+                    self.generate(stack, position, Stage::Noisy);
+                    for at in self.next..self.end {
+                        let m = stack[at].m;
+                        let gain = position.captured(m).map_or(0, victim_value)
+                            + m.promotion().map_or(0, victim_value);
+                        stack[at].score = gain * 32 + histories.capture_score(position, m);
+                    }
+                    self.step = Step::GoodNoisy;
+                }
+                Step::GoodNoisy => {
+                    let Some(best) = self.take_best(stack) else {
+                        self.step = Step::MakeQuiet;
+                        continue;
+                    };
+                    if best.m == self.hash_move {
+                        continue;
+                    }
+                    let good = p::use_exchange() == 0
+                        || position.exchange_gains(best.m, self.threshold - best.score / 1024);
+                    if good {
+                        return Some(best.m);
+                    }
+                    stack[self.bad_end] = best;
+                    self.bad_end += 1;
+                }
+                Step::MakeQuiet => {
+                    self.step = Step::BadNoisy;
+                    if self.want_quiets {
+                        self.next = self.end;
+                        self.generate(stack, position, Stage::Quiet);
+                        for at in self.next..self.end {
+                            let m = stack[at].m;
+                            stack[at].score =
+                                histories.quiet_score(position, m, quiet.threats, &quiet.earlier);
+                        }
+                        self.step = Step::Quiet;
+                    }
+                }
+                Step::Quiet => {
+                    if !self.want_quiets {
+                        self.step = Step::BadNoisy;
+                        continue;
+                    }
+                    match self.take_best(stack) {
+                        Some(best) if best.m == self.hash_move => {}
+                        Some(best) => return Some(best.m),
+                        None => self.step = Step::BadNoisy,
+                    }
+                }
+                Step::BadNoisy => {
+                    if self.bad_next < self.bad_end {
+                        let m = stack[self.bad_next].m;
+                        self.bad_next += 1;
+                        return Some(m);
+                    }
+                    self.step = Step::Done;
+                }
+                Step::Done => return None,
+            }
+        }
+    }
+
+    fn generate(&mut self, stack: &mut MoveStack, position: &Position, stage: Stage) {
+        let mut pusher = Pusher {
+            stack,
+            end: self.end,
+        };
+        position.generate(stage, &mut pusher);
+        self.end = pusher.end;
+    }
+
+    /// Swaps the best remaining move to the front and takes it.
+    #[inline]
+    fn take_best(&mut self, stack: &mut MoveStack) -> Option<Scored> {
+        if self.next >= self.end {
+            return None;
+        }
+        let mut best = self.next;
+        for at in self.next + 1..self.end {
+            if stack[at].score > stack[best].score {
+                best = at;
+            }
+        }
+        let found = stack[best];
+        stack[best] = stack[self.next];
+        stack[self.next] = found;
+        self.next += 1;
+        Some(found)
+    }
+}

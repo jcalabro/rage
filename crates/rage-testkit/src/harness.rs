@@ -7,7 +7,8 @@ use carbyne_sys::os::linux::get_thread_affinity;
 use carbyne_sys::{ProcessArgs, monotonic_nanos, write_stderr_all};
 
 const DEFAULT_SEED: u64 = 0x7261_6765_2026_0001;
-const STACK_BYTES: usize = 4 << 20;
+/// Address space only: pages count once touched. Searches in unoptimised builds need a lot.
+const STACK_BYTES: usize = 64 << 20;
 const MAX_WORKERS: usize = 64;
 
 /// A test failed. The reason has already been printed.
@@ -54,8 +55,15 @@ impl Tester {
     /// Fails the test with a message.
     #[cold]
     pub fn fail(&self, why: fmt::Arguments<'_>) -> Outcome {
+        Err(self.failed(why))
+    }
+
+    /// Like [`Tester::fail`], for places that need the bare error.
+    #[cold]
+    #[must_use]
+    pub fn failed(&self, why: fmt::Arguments<'_>) -> Failed {
         say(format_args!("FAIL {}: {why}\n", self.name));
-        Err(Failed)
+        Failed
     }
 
     /// Checks that two values are equal.

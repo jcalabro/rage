@@ -1,36 +1,49 @@
 //! The engine binary.
+//!
+//! Started without arguments it speaks UCI on standard input and output. That process only
+//! supervises; the engine itself runs as its child, so a crash never loses a game.
 #![no_std]
 #![no_main]
 
-use carbyne_sys::{Fd, ProcessArgs, os::fs, write_stdout_all};
+mod bench;
+mod inbox;
+mod memory;
+mod output;
+mod screen;
+mod session;
+mod setup;
+mod supervisor;
+mod sync;
+
+use carbyne_sys::ProcessArgs;
+use rage_uci::parse_int;
+
+use crate::output::say;
 
 carbyne_sys::entry!(main);
 
-fn main(_args: ProcessArgs) -> i32 {
-    let mut buf = [0_u8; 4096];
-    let mut len = 0_usize;
-    loop {
-        let room = buf.get_mut(len..).unwrap_or_default();
-        if room.is_empty() {
-            len = 0;
-            continue;
+const HELP: &str = "\
+rage-chess              play over UCI
+rage-chess --direct     the same without the supervising process
+rage-chess bench [n]    search a fixed set of positions to depth n on one thread
+rage-chess --version    show the version
+";
+
+fn main(args: ProcessArgs) -> i32 {
+    match args.arg(1) {
+        None => supervisor::run(args).unwrap_or_else(|| session::run(args)),
+        Some(b"--worker" | b"--direct") => session::run(args),
+        Some(b"bench") => {
+            let depth = args.arg(2).and_then(parse_int).unwrap_or(13);
+            bench::run(args, i32::try_from(depth).unwrap_or(13).max(1))
         }
-        let Ok(got @ 1..) = fs::read(Fd::STDIN, room) else {
-            return 0;
-        };
-        len += got;
-        while let Some(end) = buf.iter().take(len).position(|b| *b == b'\n') {
-            let reply: &[u8] = match buf.get(..end).unwrap_or_default().trim_ascii() {
-                b"uci" => b"id name rage\nid author jcalabro\nuciok\n",
-                b"isready" => b"readyok\n",
-                b"quit" => return 0,
-                _ => b"",
-            };
-            if write_stdout_all(reply).is_err() {
-                return 0;
-            }
-            buf.copy_within(end + 1..len, 0);
-            len -= end + 1;
+        Some(b"--version") => {
+            say(format_args!("rage {}\n", env!("CARGO_PKG_VERSION")));
+            0
+        }
+        Some(first) => {
+            say(format_args!("{HELP}"));
+            i32::from(first != b"--help")
         }
     }
 }

@@ -1,0 +1,756 @@
+//! The engine proper: one thread that listens and keeps the clock, and the threads that search.
+//!
+//! The listening thread never searches. It alone decides when time is up, so an answer goes out
+//! on time even if a search thread is stuck.
+
+use core::fmt::Write as _;
+use core::sync::atomic::{AtomicU8, AtomicUsize};
+
+use carbyne_alloc::MemoryMap;
+use carbyne_runtime::thread::{ThreadConfig, ThreadStack, scope};
+use carbyne_sys::os::time::OsClockSource;
+use carbyne_sys::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use carbyne_sys::{Fd, ProcessArgs, exit};
+use rage_core::{Move, MoveList, Position, perft};
+use rage_search::{
+    Answer, CLUSTER_WORDS, Classic, Clock, Evaluator as _, HISTORY_WORDS, HashTable, Histories,
+    Host as _, Limits, Outcome, Root, Shared, Tally, Worker, restrict, vote,
+};
+use rage_uci::{Change, Command, Go, OptionError, Options, parse, write_best_move};
+
+use crate::inbox::{Inbox, LONGEST_LINE, Line, Read};
+use crate::memory::{available_bytes, lazy_map, lazy_stack};
+use crate::output::{Reply, say, send};
+use crate::screen::Screen;
+use crate::setup::{Game, words};
+
+/// The exit code of a worker whose search would not stop.
+const STUCK: i32 = 70;
+const MAX_THREADS: usize = 1024;
+const READER_STACK: usize = 256 << 10;
+/// Deep lines need room, unoptimised builds most of all. Untouched pages cost nothing.
+const SEARCH_STACK: usize = 64 << 20;
+/// How long a search may take to notice that it has to stop before it counts as stuck.
+const PATIENCE_NANOS: u64 = 3_000_000_000;
+
+type Searcher<'a> = Worker<'a, Classic>;
+
+/// Runs the engine on standard input and output until told to quit.
+pub(crate) fn run(args: ProcessArgs) -> i32 {
+    let page = args.page_size();
+    let Ok(mut map) = lazy_map(3 * LONGEST_LINE + 4 * page, page, false) else {
+        say(format_args!("info string not enough memory to start\n"));
+        return 1;
+    };
+    let mut arena = map.arena();
+    let buffers = (
+        arena.alloc_zeroed::<AtomicU8>(LONGEST_LINE),
+        arena.alloc_zeroed::<u8>(LONGEST_LINE),
+        arena.alloc_zeroed::<u8>(LONGEST_LINE),
+    );
+    let (Ok(ring), Ok(line), Ok(later)) = buffers else {
+        return 1;
+    };
+    let Some(mut stack) = lazy_stack(READER_STACK, page) else {
+        return 1;
+    };
+    let inbox = Inbox::new(ring);
+    scope(|s| {
+        let reader = s.spawn(&mut stack, ThreadConfig::new(), || {
+            inbox.fill_from(Fd::STDIN);
+        });
+        if reader.is_err() {
+            return 1;
+        }
+        let mut session = Session {
+            clock: OsClockSource::from_args(args),
+            page,
+            ears: Ears {
+                inbox: &inbox,
+                line: Line::new(line),
+                later: Later {
+                    bytes: later,
+                    start: 0,
+                    end: 0,
+                },
+            },
+            options: Options::default(),
+            game: Some(Game::start()),
+        };
+        let code = session.serve();
+        // The reader is still waiting for input that will never come.
+        exit(code)
+    })
+}
+
+/// Commands that arrived during a search and have to wait until it ends.
+#[derive(Debug)]
+struct Later<'a> {
+    bytes: &'a mut [u8],
+    start: usize,
+    end: usize,
+}
+
+impl Later<'_> {
+    fn push(&mut self, line: &[u8]) {
+        let end = self.end + line.len();
+        let Some(room) = self.bytes.get_mut(self.end..=end) else {
+            say(format_args!(
+                "info string too many commands during a search; one was dropped\n"
+            ));
+            return;
+        };
+        for (slot, byte) in room.iter_mut().zip(line.iter().chain(b"\n")) {
+            *slot = *byte;
+        }
+        self.end = end + 1;
+    }
+
+    /// Puts a line back at the front.
+    fn unpop(&mut self, line: &[u8]) {
+        if self.start == 0 && self.end == 0 {
+            self.push(line);
+        } else {
+            // It was popped from here, so stepping back finds it again.
+            self.start = self.start.saturating_sub(line.len() + 1);
+        }
+    }
+
+    fn pop(&mut self, line: &mut Line<'_>) -> bool {
+        let waiting = self.bytes.get(self.start..self.end).unwrap_or_default();
+        let Some(len) = waiting.iter().position(|b| *b == b'\n') else {
+            self.start = 0;
+            self.end = 0;
+            return false;
+        };
+        line.set(waiting.get(..len).unwrap_or_default());
+        self.start += len + 1;
+        true
+    }
+}
+
+/// Why the serving loop was left.
+enum Next {
+    Quit(i32),
+    /// The hash size or the number of threads changed.
+    Rebuild,
+}
+
+/// Where commands come from.
+struct Ears<'a> {
+    inbox: &'a Inbox<'a>,
+    line: Line<'a>,
+    later: Later<'a>,
+}
+
+struct Session<'a> {
+    clock: OsClockSource,
+    page: usize,
+    ears: Ears<'a>,
+    options: Options,
+    /// Missing after a `position` command that made no sense.
+    game: Option<Game>,
+}
+
+/// What a set of search threads owns.
+struct Crew<'c, 'm> {
+    table: HashTable<'c>,
+    workers: &'c mut [Option<Searcher<'m>>],
+    stacks: &'c mut [Option<ThreadStack>; MAX_THREADS],
+    tallies: &'c [Tally],
+}
+
+/// What a line asks the main loop to do. Nothing in it borrows from the line.
+#[expect(
+    clippy::large_enum_variant,
+    reason = "one exists at a time, on the stack"
+)]
+enum Ask {
+    Nothing,
+    Go(Job),
+    NewGame,
+    ClearHash,
+    /// The GUI waits until everything set so far is in effect.
+    Ready,
+    Quit,
+}
+
+struct Job {
+    limits: Limits,
+    moves: MoveList,
+    ponder: bool,
+    infinite: bool,
+}
+
+impl Ears<'_> {
+    /// Waits for the next command. Returns false once there will be no more.
+    fn next(&mut self) -> bool {
+        if self.later.pop(&mut self.line) {
+            return true;
+        }
+        loop {
+            let seen = self.inbox.signal().current();
+            match self.inbox.read_line(&mut self.line) {
+                Read::Line => return true,
+                Read::TooLong => say(format_args!("info string line too long\n")),
+                Read::Nothing => self.inbox.signal().wait(seen, None),
+                Read::Closed => return false,
+            }
+        }
+    }
+
+    /// Obeys commands while the search runs, and returns once it has ended and may be answered.
+    fn listen(&mut self, shared: &Shared<'_, Screen>, watch: &mut Watch, done: impl Fn() -> bool) {
+        let clock = shared.limits.clock;
+        if !shared.pondering.load(Ordering::Relaxed) && clock.hard != u64::MAX {
+            watch.deadline = Some(clock.hard.saturating_add(clock.hard / 8 + 20_000_000));
+        }
+        loop {
+            let seen = self.inbox.signal().current();
+            self.hear(shared, watch);
+            if done() && watch.released {
+                return;
+            }
+            let now = shared.host.nanos();
+            let left = watch.deadline.map(|deadline| deadline.saturating_sub(now));
+            if left == Some(0) && !done() {
+                if watch.answered {
+                    say(format_args!("info string the search does not stop\n"));
+                    exit(STUCK);
+                }
+                // Too late to wait for the threads: play the best they have found.
+                shared.stop.store(true, Ordering::Relaxed);
+                shared.host.mute();
+                let (best, ponder) = shared.answer.get();
+                let mut reply = Reply::new();
+                match write_best_move(&mut reply, best, ponder, shared.host.chess960()) {
+                    Ok(()) | Err(_) => send(&reply),
+                }
+                watch.answered = true;
+                watch.deadline = Some(now + PATIENCE_NANOS);
+                continue;
+            }
+            // Once the threads are done only a command can end the wait.
+            let left = if done() { None } else { left };
+            self.inbox.signal().wait(seen, left);
+        }
+    }
+
+    /// Reads what has come in during a search.
+    fn hear(&mut self, shared: &Shared<'_, Screen>, watch: &mut Watch) {
+        loop {
+            match self.inbox.read_line(&mut self.line) {
+                Read::Nothing => return,
+                Read::TooLong => {
+                    say(format_args!("info string line too long\n"));
+                    continue;
+                }
+                Read::Closed => {
+                    watch.quitting = true;
+                    watch.halt(shared);
+                    return;
+                }
+                Read::Line => {}
+            }
+            match parse(self.line.as_bytes()) {
+                Ok(Command::IsReady) => say(format_args!("readyok\n")),
+                Ok(Command::Stop) => watch.halt(shared),
+                Ok(Command::Quit) => {
+                    watch.quitting = true;
+                    watch.halt(shared);
+                }
+                Ok(Command::PonderHit) => {
+                    if shared.pondering.load(Ordering::Relaxed) {
+                        shared.pondering.store(false, Ordering::Relaxed);
+                        watch.released |= !watch.infinite;
+                        let (now, clock) = (shared.host.nanos(), shared.limits.clock);
+                        if now >= clock.soft {
+                            watch.halt(shared);
+                        } else if clock.hard != u64::MAX {
+                            watch.deadline = Some(clock.hard.saturating_add(20_000_000));
+                        }
+                    }
+                }
+                Ok(Command::Nothing | Command::Debug(_)) => {}
+                Ok(_) => self.later.push(self.line.as_bytes()),
+                Err(error) => say(format_args!("info string {error}\n")),
+            }
+        }
+    }
+}
+
+impl Session<'_> {
+    fn serve(&mut self) -> i32 {
+        let mut stacks = [const { None }; MAX_THREADS];
+        loop {
+            let Some(mut hash) = self.allocate_table() else {
+                say(format_args!("info string not enough memory\n"));
+                return 1;
+            };
+            let threads = self.options.threads.clamp(1, MAX_THREADS);
+            let each = size_of::<Option<Searcher<'_>>>() + HISTORY_WORDS * 2 + size_of::<Tally>();
+            let home = lazy_map(threads * each + 3 * self.page, self.page, true);
+            let Some(mut home) = home.ok().filter(|_| self.make_stacks(&mut stacks, threads))
+            else {
+                if threads == 1 {
+                    say(format_args!("info string not enough memory\n"));
+                    return 1;
+                }
+                say(format_args!(
+                    "info string not enough memory for {threads} threads; using one\n"
+                ));
+                self.options.threads = 1;
+                continue;
+            };
+            if let Next::Quit(code) = self.serve_crew(&mut hash, &mut home, &mut stacks, threads) {
+                return code;
+            }
+        }
+    }
+
+    fn make_stacks(&self, stacks: &mut [Option<ThreadStack>; MAX_THREADS], count: usize) -> bool {
+        for (at, stack) in stacks.iter_mut().enumerate() {
+            if at >= count {
+                *stack = None;
+            } else if stack.is_none() {
+                *stack = lazy_stack(SEARCH_STACK, self.page);
+            }
+        }
+        stacks.iter().flatten().count() == count
+    }
+
+    /// Finds memory for the hash table, settling for less than asked if it must.
+    fn allocate_table(&self) -> Option<MemoryMap> {
+        let asked = self.options.hash_mb.saturating_mul(1 << 20);
+        // Leave some memory to others: running the system out of it gets us killed.
+        let most = available_bytes().map_or(usize::MAX, |free| free - free / 16);
+        let mut bytes = asked.min(most.max(1 << 20));
+        while bytes >= 1 << 20 {
+            if let Ok(map) = lazy_map(bytes, self.page, true) {
+                if bytes < asked {
+                    say(format_args!(
+                        "info string only {} MB of hash are available\n",
+                        bytes >> 20
+                    ));
+                }
+                return Some(map);
+            }
+            bytes /= 2;
+        }
+        None
+    }
+
+    fn serve_crew(
+        &mut self,
+        hash: &mut MemoryMap,
+        home: &mut MemoryMap,
+        stacks: &mut [Option<ThreadStack>; MAX_THREADS],
+        threads: usize,
+    ) -> Next {
+        let words = hash.capacity() / size_of::<AtomicU64>() / CLUSTER_WORDS * CLUSTER_WORDS;
+        let mut arena = home.arena();
+        let (Ok(words), Ok(histories), Ok(tallies)) = (
+            hash.arena().alloc_zeroed::<AtomicU64>(words),
+            arena.alloc_zeroed::<i16>(threads * HISTORY_WORDS),
+            arena.alloc_with(threads, |_| Tally::new()),
+        ) else {
+            return Next::Quit(1);
+        };
+        let mut parts = histories.as_chunks_mut::<HISTORY_WORDS>().0.iter_mut();
+        #[expect(
+            clippy::large_stack_frames,
+            reason = "runs at startup on the main stack, which has megabytes"
+        )]
+        let workers = arena.alloc_with(threads, |_| {
+            let histories = Histories::new(parts.next()?)?;
+            Some(Worker::new(Classic::new(), histories))
+        });
+        let Ok(workers) = workers else {
+            return Next::Quit(1);
+        };
+        let mut crew = Crew {
+            table: HashTable::new(words),
+            workers,
+            stacks,
+            tallies,
+        };
+        // Touching the pages now is cheaper than during the first search.
+        crew.clear_table();
+        self.obey(&mut crew)
+    }
+
+    /// Handles commands until the crew has to be rebuilt or the session ends.
+    fn obey(&mut self, crew: &mut Crew<'_, '_>) -> Next {
+        let mut stale = false;
+        loop {
+            if !self.ears.next() {
+                return Next::Quit(0);
+            }
+            let ask = self.understand(&mut stale);
+            // Changed resources are built once the GUI needs them, not for every option.
+            if stale && matches!(ask, Ask::Go(_) | Ask::Ready | Ask::NewGame) {
+                self.ears.later.unpop(self.ears.line.as_bytes());
+                return Next::Rebuild;
+            }
+            match ask {
+                Ask::Nothing => {}
+                Ask::Go(job) => {
+                    if let Some(code) = self.search(crew, &job) {
+                        return Next::Quit(code);
+                    }
+                }
+                Ask::NewGame => crew.forget(),
+                Ask::ClearHash => crew.clear_table(),
+                Ask::Ready => say(format_args!("readyok\n")),
+                Ask::Quit => return Next::Quit(0),
+            }
+        }
+    }
+
+    /// Reads the current line and does everything that needs no search threads.
+    fn understand(&mut self, stale: &mut bool) -> Ask {
+        let command = match parse(self.ears.line.as_bytes()) {
+            Ok(command) => command,
+            Err(error) => {
+                say(format_args!("info string {error}\n"));
+                return Ask::Nothing;
+            }
+        };
+        match command {
+            Command::Uci => Self::introduce(),
+            Command::IsReady => return Ask::Ready,
+            Command::NewGame => return Ask::NewGame,
+            Command::Quit => return Ask::Quit,
+            Command::SetOption { name, value } => match self.options.set(name, value) {
+                Ok(Change::Resources) => *stale = true,
+                Ok(Change::ClearHash) => return Ask::ClearHash,
+                Ok(Change::None | Change::EvalFile | Change::Syzygy) => {}
+                Err(error) => complain(name, value, error),
+            },
+            Command::Position { fen, moves } => {
+                self.game = match Game::read(fen, moves) {
+                    Ok(game) => Some(game),
+                    Err(error) => {
+                        say(format_args!("info string {error}\n"));
+                        None
+                    }
+                };
+            }
+            Command::Go(go) => match &self.game {
+                Some(game) => return Ask::Go(self.plan(&go, &game.position)),
+                None => say(format_args!(
+                    "info string no position to search\nbestmove 0000\n"
+                )),
+            },
+            Command::Perft(depth) => self.perft(depth),
+            Command::Display => self.display(),
+            Command::Eval => self.show_eval(),
+            // Without a search there is nothing to stop.
+            Command::Bench
+            | Command::Debug(_)
+            | Command::Stop
+            | Command::PonderHit
+            | Command::Nothing => {}
+        }
+        Ask::Nothing
+    }
+
+    fn introduce() {
+        let mut reply = Reply::new();
+        let wrote = reply
+            .write_str(concat!(
+                "id name rage ",
+                env!("CARGO_PKG_VERSION"),
+                "\nid author jcalabro\n"
+            ))
+            .and_then(|()| Options::write_list(&mut reply));
+        send(&reply);
+        #[cfg(feature = "tune")]
+        for param in rage_search::params::ALL {
+            say(format_args!(
+                "option name {} type spin default {} min {} max {}\n",
+                param.name, param.default, param.min, param.max
+            ));
+        }
+        if wrote.is_err() {
+            say(format_args!("info string the option list was cut short\n"));
+        }
+        say(format_args!("uciok\n"));
+    }
+
+    fn plan(&self, go: &Go<'_>, position: &Position) -> Job {
+        let mut wanted = [Move::NONE; 256];
+        let mut count = 0;
+        for (slot, text) in wanted.iter_mut().zip(words(go.search_moves)) {
+            *slot = position.parse_uci(text).unwrap_or(Move::NONE);
+            count += 1;
+        }
+        let us = position.turn() as usize;
+        let overhead = self.options.move_overhead_ms;
+        let increment = go.increment.get(us).copied().unwrap_or(0);
+        let clock = if go.infinite {
+            Clock::UNLIMITED
+        } else if let Some(millis) = go.move_time {
+            Clock::fixed(millis, overhead)
+        } else if let Some(left) = go.time.get(us).copied().flatten() {
+            Clock::share(left, increment, go.moves_to_go, overhead)
+        } else {
+            Clock::UNLIMITED
+        };
+        Job {
+            limits: Limits {
+                clock,
+                depth: go
+                    .depth
+                    .map_or(i32::MAX, |d| i32::try_from(d.max(1)).unwrap_or(i32::MAX)),
+                nodes: go.nodes.map_or(u64::MAX, |n| n.max(1)),
+                mate: go.mate.map(|m| i32::try_from(m.max(1)).unwrap_or(i32::MAX)),
+            },
+            moves: restrict(position, wanted.get(..count).unwrap_or_default()),
+            ponder: go.ponder,
+            infinite: go.infinite,
+        }
+    }
+
+    fn perft(&self, depth: u32) {
+        let Some(game) = &self.game else {
+            return;
+        };
+        let start = self.clock.monotonic_nanos().unwrap_or(0);
+        let mut total = 0;
+        for m in MoveList::legal(&game.position).as_slice() {
+            let below = depth
+                .checked_sub(1)
+                .map_or(0, |rest| perft::perft(&game.position.play(*m), rest));
+            total += below;
+            say(format_args!("{}: {below}\n", m.uci(self.options.chess960)));
+        }
+        let spent = self
+            .clock
+            .monotonic_nanos()
+            .unwrap_or(0)
+            .saturating_sub(start);
+        say(format_args!(
+            "\n{total} nodes in {} ms\n",
+            spent / 1_000_000
+        ));
+    }
+
+    fn display(&self) {
+        let Some(game) = &self.game else {
+            return;
+        };
+        let position = &game.position;
+        say(format_args!(
+            "fen {}\nkey {:016x}\nlegal moves {}\ncheck {}\nearlier occurrences {}\n",
+            position.fen(),
+            position.key(),
+            MoveList::legal(position).len(),
+            position.in_check(),
+            game.keys.occurrences(position)
+        ));
+    }
+
+    fn show_eval(&self) {
+        let Some(game) = &self.game else {
+            return;
+        };
+        let mut eval = Classic::new();
+        eval.refresh(&game.position);
+        say(format_args!(
+            "static evaluation {} for the side to move\n",
+            eval.evaluate(&game.position)
+        ));
+    }
+
+    /// Searches while listening for commands. Returns an exit code if the session is over.
+    fn search(&mut self, crew: &mut Crew<'_, '_>, job: &Job) -> Option<i32> {
+        let game = self.game.as_ref()?;
+        let screen = Screen::new(self.clock, self.options.chess960, self.options.show_wdl);
+        let (stop, pondering) = (AtomicBool::new(false), AtomicBool::new(job.ponder));
+        let answer = Answer::new();
+        crew.table.next_search();
+        for tally in crew.tallies {
+            tally.clear();
+        }
+        let shared = Shared {
+            table: crew.table,
+            host: &screen,
+            stop: &stop,
+            pondering: &pondering,
+            tallies: crew.tallies,
+            answer: &answer,
+            limits: job.limits,
+            lines: self.options.multi_pv,
+        };
+        let root = Root {
+            position: &game.position,
+            keys: &game.keys,
+            moves: &job.moves,
+        };
+        let mut watch = Watch {
+            released: !(job.infinite || job.ponder),
+            infinite: job.infinite,
+            deadline: None,
+            quitting: false,
+            answered: false,
+        };
+        let mut outcomes = [None; MAX_THREADS];
+        let done = AtomicUsize::new(0);
+        let signal = self.ears.inbox.signal();
+        let ears = &mut self.ears;
+        scope(|s| {
+            let mut handles = [const { None }; MAX_THREADS];
+            let mut started = 0;
+            let hands = crew.workers.iter_mut().flatten();
+            let hands = hands.zip(crew.stacks.iter_mut().flatten());
+            for (id, ((worker, stack), handle)) in hands.zip(&mut handles).enumerate() {
+                let (shared, root, done, stop) = (&shared, &root, &done, &stop);
+                let work = move || {
+                    let outcome = worker.think(shared, root, id);
+                    if id == 0 {
+                        stop.store(true, Ordering::Relaxed);
+                    }
+                    let _ = done.fetch_add(1, Ordering::Release);
+                    signal.raise();
+                    outcome
+                };
+                *handle = s.spawn(stack, ThreadConfig::new(), work).ok();
+                if handle.is_none() {
+                    break;
+                }
+                started += 1;
+            }
+            ears.listen(&shared, &mut watch, || {
+                done.load(Ordering::Acquire) == started
+            });
+            for (handle, outcome) in handles.into_iter().zip(&mut outcomes) {
+                *outcome = handle.and_then(|h| h.join().ok());
+            }
+        });
+        if !watch.answered {
+            Self::conclude(crew, &shared, &outcomes);
+        }
+        watch.quitting.then_some(0)
+    }
+
+    /// Shows the final lines and the best move in one piece.
+    fn conclude(
+        crew: &Crew<'_, '_>,
+        shared: &Shared<'_, Screen>,
+        outcomes: &[Option<Outcome>; MAX_THREADS],
+    ) {
+        let mut found = [Outcome::NOTHING; MAX_THREADS];
+        let mut count = 0;
+        for (slot, outcome) in found.iter_mut().zip(outcomes.iter().flatten()) {
+            *slot = *outcome;
+            count += 1;
+        }
+        let found = found.get(..count).unwrap_or_default();
+        let chosen = if shared.lines > 1 { 0 } else { vote(found) };
+        let outcome = found.get(chosen).copied().unwrap_or(Outcome::NOTHING);
+        let worker = crew.workers.iter().flatten().nth(chosen);
+        let mut reply = Reply::new();
+        let lines = shared.lines;
+        for rank in 0..lines {
+            let Some(report) = worker.and_then(|w| w.line(shared, outcome.depth, rank)) else {
+                break;
+            };
+            shared.host.write(&mut reply, &report);
+            if lines > 1 {
+                // Many lines do not fit one reply, so each goes on its own.
+                send(&reply);
+                reply = Reply::new();
+            }
+        }
+        let (best, ponder) = if outcome.best.is_some() {
+            (outcome.best, outcome.ponder)
+        } else {
+            shared.answer.get()
+        };
+        match write_best_move(&mut reply, best, ponder, shared.host.chess960()) {
+            Ok(()) | Err(_) => send(&reply),
+        }
+    }
+}
+
+fn complain(name: &[u8], value: &[u8], error: OptionError) {
+    #[cfg(feature = "tune")]
+    if let (OptionError::Unknown, Some(param), Some(value)) = (
+        error,
+        rage_search::params::find(name),
+        rage_uci::parse_int(value),
+    ) {
+        param.set(i32::try_from(value).unwrap_or(param.default));
+        return;
+    }
+    #[cfg(not(feature = "tune"))]
+    let _ = value;
+    say(format_args!(
+        "info string {error}: {}\n",
+        str::from_utf8(name.get(..64).unwrap_or(name)).unwrap_or("not ASCII")
+    ));
+}
+
+/// How far a search is from being answered.
+#[expect(clippy::struct_excessive_bools, reason = "independent facts")]
+struct Watch {
+    /// Whether the answer may be given as soon as there is one. Infinite and pondering searches
+    /// have to wait for the GUI.
+    released: bool,
+    infinite: bool,
+    /// When to stop waiting for the threads.
+    deadline: Option<u64>,
+    quitting: bool,
+    answered: bool,
+}
+
+impl Watch {
+    fn halt(&mut self, shared: &Shared<'_, Screen>) {
+        shared.stop.store(true, Ordering::Relaxed);
+        self.released = true;
+        let limit = shared.host.nanos().saturating_add(PATIENCE_NANOS / 6);
+        self.deadline = Some(self.deadline.map_or(limit, |old| old.min(limit)));
+    }
+}
+
+impl Crew<'_, '_> {
+    /// Empties the hash table, all threads sharing the work.
+    fn clear_table(&mut self) {
+        let parts = self.workers.len().min(16);
+        let table = self.table;
+        scope(|s| {
+            let mut left = [const { None }; 16];
+            for (part, (stack, slot)) in self
+                .stacks
+                .iter_mut()
+                .flatten()
+                .zip(&mut left)
+                .enumerate()
+                .take(parts)
+                .skip(1)
+            {
+                *slot = s
+                    .spawn(stack, ThreadConfig::new(), move || {
+                        table.clear_part(part, parts);
+                    })
+                    .ok();
+            }
+            table.clear_part(0, parts);
+            // A part whose thread could not start is done here.
+            for (part, slot) in left.iter().enumerate().take(parts).skip(1) {
+                if slot.is_none() {
+                    table.clear_part(part, parts);
+                }
+            }
+        });
+    }
+
+    /// Starts over for a new game.
+    fn forget(&mut self) {
+        self.clear_table();
+        for worker in self.workers.iter_mut().flatten() {
+            worker.clear();
+        }
+    }
+}

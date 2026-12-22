@@ -169,8 +169,13 @@ dependencies = [
 name = "rage"
 version = "0.1.0"
 dependencies = [
+ "carbyne-alloc",
+ "carbyne-runtime",
  "carbyne-sys",
+ "rage-core",
+ "rage-search",
  "rage-testkit",
+ "rage-uci",
 ]
 
 [[package]]
@@ -196,8 +201,10 @@ version = "0.1.0"
 name = "rage-search"
 version = "0.1.0"
 dependencies = [
+ "carbyne-alloc",
  "carbyne-sys",
  "rage-core",
+ "rage-testkit",
 ]
 
 [[package]]
