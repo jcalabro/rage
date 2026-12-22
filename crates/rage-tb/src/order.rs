@@ -209,11 +209,16 @@ impl Order {
         if lead != Lead::Pawns {
             sizes.next()?.size = special;
         }
-        for run in pieces_used
-            .get(usize::from(special)..)?
-            .chunk_by(|a, b| a == b)
-        {
-            sizes.next()?.size = u8::try_from(run.len()).ok()?;
+        let mut last = None;
+        for piece in pieces_used.get(usize::from(special)..)? {
+            if last == Some(*piece) {
+                // Equal pieces are placed together: the group begun last grows.
+                let begun = groups.iter_mut().take_while(|g| g.size > 0).last()?;
+                begun.size += 1;
+            } else {
+                groups.iter_mut().find(|g| g.size == 0)?.size = 1;
+            }
+            last = Some(*piece);
         }
 
         let mut size = 1_u64;
@@ -295,7 +300,7 @@ impl Order {
             Lead::Pawns => {
                 let count = usize::from(lead.size);
                 let (first, rest) = placed.get_mut(..count)?.split_first_mut()?;
-                rest.sort_unstable_by_key(|s| core::cmp::Reverse(twist(*s)));
+                sort_by(rest, |s| core::cmp::Reverse(twist(s)));
                 let mut number = led_below(count, edge_file(*first), *first >> 3);
                 for (at, square) in rest.iter().enumerate() {
                     number += choose(count - 1 - at, twist(*square));
@@ -308,7 +313,7 @@ impl Order {
         for (nth, group) in groups.enumerate() {
             let (before, rest) = placed.split_at_mut_checked(done)?;
             let group_squares = rest.get_mut(..usize::from(group.size))?;
-            group_squares.sort_unstable();
+            sort_by(group_squares, |s| s);
             // The other side's pawns cannot stand on the first rank.
             let pawns = self.lead == Lead::Pawns && nth == 0 && self.has_other_pawns();
             let mut number = 0;
@@ -368,7 +373,24 @@ const fn three(squares: [u8; 3]) -> u64 {
 /// Returns its file, counted from the edge.
 pub(crate) fn put_leader_first(pawns: &mut [u8]) -> Option<u8> {
     let rank = |s: u8| (edge_file(s), s >> 3);
-    let leader = (0..pawns.len()).min_by_key(|at| pawns.get(*at).map(|s| rank(*s)))?;
-    pawns.swap(0, leader);
-    pawns.first().map(|s| edge_file(*s))
+    let (first, rest) = pawns.split_first_mut()?;
+    for pawn in rest {
+        if rank(*pawn) < rank(*first) {
+            core::mem::swap(first, pawn);
+        }
+    }
+    Some(edge_file(*first))
+}
+
+/// Sorts a handful of squares.
+fn sort_by<K: Ord>(squares: &mut [u8], key: impl Fn(u8) -> K) {
+    for _ in 1..squares.len() {
+        let mut rest = &mut *squares;
+        while let [first, second, ..] = rest {
+            if key(*second) < key(*first) {
+                core::mem::swap(first, second);
+            }
+            rest = rest.get_mut(1..).unwrap_or_default();
+        }
+    }
 }

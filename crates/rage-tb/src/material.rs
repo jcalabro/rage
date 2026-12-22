@@ -1,3 +1,5 @@
+use core::num::NonZeroUsize;
+
 use rage_core::{Color, Kind, Position, Text};
 
 /// The most pieces a table can have, kings included.
@@ -93,7 +95,8 @@ impl Material {
     }
 
     /// Everything that has a table of its own, up to `men` pieces. The stronger side is named
-    /// first: the one with more pieces, or with the first better piece.
+    /// first: the one with more pieces, or with the first better piece. They come in the order of
+    /// their keys.
     pub fn all(men: usize) -> impl Iterator<Item = Self> {
         let most = men.min(MAX_MEN).saturating_sub(2);
         let total = |side: &[u8; 5]| side.iter().map(|n| usize::from(*n)).sum::<usize>();
@@ -110,17 +113,18 @@ impl Material {
     }
 }
 
-/// Every way to have up to `most` pieces.
+/// Every way to have up to `most` pieces, in the order of the counts.
 fn sides(most: usize) -> impl Iterator<Item = [u8; 5]> {
     // The counts are the digits of a number.
-    let base = most + 1;
-    (0..base.pow(5)).filter_map(move |number| {
+    let base = NonZeroUsize::MIN.saturating_add(most);
+    (0..base.get().pow(5)).filter_map(move |number| {
         let mut rest = number;
-        let digits = [(); 5].map(|()| {
-            let digit = rest % base;
+        let mut digits = [0; 5];
+        for digit in digits.iter_mut().rev() {
+            *digit = u8::try_from(rest % base).unwrap_or(0);
             rest /= base;
-            digit
-        });
-        (digits.iter().sum::<usize>() <= most).then(|| digits.map(|d| u8::try_from(d).unwrap_or(0)))
+        }
+        let total: usize = digits.iter().map(|d| usize::from(*d)).sum();
+        (total <= most).then_some(digits)
     })
 }

@@ -4,9 +4,9 @@ use crate::evaluator::Evaluator;
 use crate::histories::Histories;
 use crate::params as p;
 use crate::picker::{MOVE_STACK, MoveStack, Scored};
-use crate::score::{DEEPEST, INFINITE, NO_SCORE, is_decisive, mate_distance};
+use crate::score::{DEEPEST, DRAW, INFINITE, NO_SCORE, TABLEBASE_WIN, is_decisive, mate_distance};
 use crate::search::{Frame, Line, Search};
-use crate::shared::{Host, Report, Shared};
+use crate::shared::{Host, Proof, Report, Shared};
 use crate::table::Bound;
 
 /// Where a search starts.
@@ -124,11 +124,18 @@ impl<'a, E: Evaluator> Worker<'a, E> {
         let count = self.root_count.min(shared.lines.max(1));
         let root = self.roots.get(..count)?.get(rank)?;
         let (at_least, at_most) = Report::bounds(root.bound);
+        // The search need not see what the tables have proven.
+        let score = match shared.proof {
+            Some(Proof::Win) => root.score.max(TABLEBASE_WIN - DEEPEST),
+            Some(Proof::Loss) => root.score.min(DEEPEST - TABLEBASE_WIN),
+            Some(Proof::Draw) => DRAW,
+            None => root.score,
+        };
         Some(Report {
             depth,
             selective_depth: root.selective_depth,
             line: rank,
-            score: root.score,
+            score,
             at_least,
             at_most,
             nodes: shared.nodes(),

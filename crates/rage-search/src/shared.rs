@@ -1,8 +1,16 @@
 use carbyne_sys::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use rage_core::Move;
+use rage_core::{Move, Position};
 
 use crate::limits::Limits;
 use crate::table::{Bound, HashTable};
+
+/// The result of perfect play for the side to move.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Proof {
+    Win,
+    Draw,
+    Loss,
+}
 
 /// What the search needs from the outside world.
 pub trait Host: Sync {
@@ -11,6 +19,12 @@ pub trait Host: Sync {
 
     /// Receives progress from the main thread.
     fn report(&self, report: &Report<'_>);
+
+    /// The result of perfect play, if endgame tables know it. The search only asks about
+    /// positions with at most [`Shared::proven_men`] men, right after a capture or pawn move.
+    fn prove(&self, _: &Position) -> Option<Proof> {
+        None
+    }
 }
 
 /// One line of analysis.
@@ -128,6 +142,13 @@ pub struct Shared<'a, H> {
     pub limits: Limits,
     /// How many of the best lines to report.
     pub lines: usize,
+    /// The host may know the result of positions with up to this many men; zero if it has no
+    /// endgame tables.
+    pub proven_men: u32,
+    /// With exactly that many men it is only asked if at least this much depth is left.
+    pub proven_depth: i32,
+    /// What the tables say about the root. The moves that would spoil it are left out already.
+    pub proof: Option<Proof>,
 }
 
 impl<H> Shared<'_, H> {

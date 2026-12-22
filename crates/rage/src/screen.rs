@@ -1,7 +1,10 @@
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use carbyne_sys::os::time::OsClockSource;
-use rage_search::{Host, Report, mate_distance};
+use rage_core::Position;
+use rage_os::Disk;
+use rage_search::{Host, Proof, Report, mate_distance};
+use rage_tb::{Tables, Verdict};
 use rage_uci::{Bound, Info, Score, Wdl, write_info};
 
 use crate::output::{Reply, send};
@@ -11,9 +14,30 @@ const PAUSE_NANOS: u64 = 3_000_000;
 /// Longer lines are cut when shown.
 const SHOWN_MOVES: usize = 64;
 
-/// The clock of one search, and where its progress goes.
+/// Endgame tables and how to read them.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Endings<'a> {
+    pub tables: Tables<'a, Disk<'a>>,
+    /// Whether a win that takes too long is a draw.
+    pub fifty_moves: bool,
+}
+
+impl Endings<'_> {
+    pub(crate) fn prove(&self, position: &Position) -> Option<Proof> {
+        Some(match self.tables.verdict(position)? {
+            Verdict::Win => Proof::Win,
+            Verdict::SpoiltWin if !self.fifty_moves => Proof::Win,
+            Verdict::Loss => Proof::Loss,
+            Verdict::SavedLoss if !self.fifty_moves => Proof::Loss,
+            Verdict::Draw | Verdict::SpoiltWin | Verdict::SavedLoss => Proof::Draw,
+        })
+    }
+}
+
+/// The clock of one search, where its progress goes, and what it can look up.
 #[derive(Debug)]
-pub(crate) struct Screen {
+pub(crate) struct Screen<'a> {
+    endings: Option<&'a Endings<'a>>,
     clock: OsClockSource,
     start: u64,
     chess960: bool,
@@ -24,10 +48,16 @@ pub(crate) struct Screen {
     muted: AtomicBool,
 }
 
-impl Screen {
+impl<'a> Screen<'a> {
     /// The clock starts now.
-    pub(crate) fn new(clock: OsClockSource, chess960: bool, show_wdl: bool) -> Self {
+    pub(crate) fn new(
+        clock: OsClockSource,
+        endings: Option<&'a Endings<'a>>,
+        chess960: bool,
+        show_wdl: bool,
+    ) -> Self {
         Self {
+            endings,
             clock,
             start: clock.monotonic_nanos().unwrap_or(0),
             chess960,
@@ -75,7 +105,11 @@ impl Screen {
     }
 }
 
-impl Host for Screen {
+impl Host for Screen<'_> {
+    fn prove(&self, position: &Position) -> Option<Proof> {
+        self.endings?.prove(position)
+    }
+
     fn nanos(&self) -> u64 {
         // The clock cannot fail once it has worked; if it does, time is up.
         self.clock

@@ -142,7 +142,6 @@ fn load<'a>(
         }
     }
     let found = found.get_mut(..count).unwrap_or_default();
-    found.sort_unstable_by_key(|f| f.map(|(material, _)| material.key()));
 
     let mut each = found.iter().flatten();
     let places = lists.alloc_with(count, |_| {

@@ -220,6 +220,7 @@ dependencies = [
  "rage-core",
  "rage-os",
  "rage-search",
+ "rage-tb",
  "rage-testkit",
  "rage-uci",
 ]

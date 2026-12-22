@@ -169,6 +169,9 @@ impl<'a> Job<'a> {
             answer: &Answer::new(),
             limits: self.limits,
             lines: self.lines,
+            proven_men: 0,
+            proven_depth: 0,
+            proof: None,
         };
         let moves = MoveList::legal(self.position);
         let root = Root {

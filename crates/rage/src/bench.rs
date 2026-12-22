@@ -112,6 +112,9 @@ pub(crate) fn run(args: ProcessArgs, depth: i32) -> i32 {
                 ..Limits::NONE
             },
             lines: 1,
+            proven_men: 0,
+            proven_depth: 0,
+            proof: None,
         };
         let root = Root {
             position: &game.position,

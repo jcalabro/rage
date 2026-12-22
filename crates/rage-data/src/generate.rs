@@ -250,6 +250,9 @@ fn play<E: Evaluator>(
                     ..Limits::NONE
                 },
                 lines: 1,
+                proven_men: 0,
+                proven_depth: 0,
+                proof: None,
             };
             let root = Root {
                 position: &position,

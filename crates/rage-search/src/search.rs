@@ -8,9 +8,10 @@ use crate::histories::{LIMIT, piece_to};
 use crate::params as p;
 use crate::picker::{Picker, QuietContext};
 use crate::score::{
-    DRAW, INFINITE, MAX_EVAL, MAX_PLY, NO_SCORE, is_decisive, is_loss, is_win, mated_at,
+    DRAW, INFINITE, MAX_EVAL, MAX_PLY, NO_SCORE, TABLEBASE_WIN, from_table, is_decisive, is_loss,
+    is_win, mated_at,
 };
-use crate::shared::{Host, Shared};
+use crate::shared::{Host, Proof, Shared};
 use crate::table::{Bound, Entry};
 use crate::think::Worker;
 
@@ -327,6 +328,23 @@ impl<'s, 'w, 'm, E: Evaluator, H: Host> Search<'s, 'w, 'm, E, H> {
             return entry.score;
         }
 
+        let (mut least, mut most) = (-INFINITE, INFINITE);
+        if !is_root
+            && !is_singular_test
+            && let Some((score, bound)) = self.proven(position, depth, ply)
+        {
+            if !PV || bound.settles(score, beta) || (bound == Bound::Upper && score <= alpha) {
+                return score;
+            }
+            // On the best line go on, for a shorter win or a longer defence.
+            if bound == Bound::Lower {
+                least = score;
+                alpha = alpha.max(score);
+            } else {
+                most = score;
+            }
+        }
+
         // The static evaluation, and whether the side to move has been doing better lately.
         let mut raw = NO_SCORE;
         let mut eval = NO_SCORE;
@@ -383,7 +401,7 @@ impl<'s, 'w, 'm, E: Evaluator, H: Host> Search<'s, 'w, 'm, E, H> {
             depth -= 1;
         }
 
-        self.try_moves::<PV>(&Node {
+        let score = self.try_moves::<PV>(&Node {
             position,
             alpha,
             beta,
@@ -399,6 +417,30 @@ impl<'s, 'w, 'm, E: Evaluator, H: Host> Search<'s, 'w, 'm, E, H> {
             improving,
             excluded,
             threats: position.attacked_by(!us, position.occupied()),
+        });
+        score.max(least).min(most)
+    }
+
+    /// Asks the endgame tables. They count from the last capture or pawn move, so they are only
+    /// right at the moment of one.
+    #[inline]
+    fn proven(&mut self, position: &Position, depth: i32, ply: usize) -> Option<(i32, Bound)> {
+        let most = self.shared.proven_men;
+        if most == 0 || position.halfmoves() != 0 {
+            return None;
+        }
+        let men = position.occupied().len();
+        if men > most || (men == most && depth < self.shared.proven_depth) {
+            return None;
+        }
+        let proof = self.shared.host.prove(position)?;
+        self.hits += 1;
+        // Wins found sooner are better.
+        let win = from_table(TABLEBASE_WIN, ply);
+        Some(match proof {
+            Proof::Win => (win, Bound::Lower),
+            Proof::Loss => (-win, Bound::Upper),
+            Proof::Draw => (DRAW, Bound::Exact),
         })
     }
 

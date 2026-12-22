@@ -11,18 +11,18 @@ use carbyne_runtime::thread::{ThreadConfig, ThreadStack, scope};
 use carbyne_sys::os::time::OsClockSource;
 use carbyne_sys::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use carbyne_sys::{Fd, ProcessArgs, exit};
-use rage_core::{Move, MoveList, Position, perft};
+use rage_core::{Move, MoveList, MoveSink as _, Position, perft};
 use rage_search::{
     Answer, CLUSTER_WORDS, Classic, Clock, Evaluator as _, HISTORY_WORDS, HashTable, Histories,
-    Host as _, Limits, Outcome, Root, Shared, Tally, Worker, restrict, vote,
+    Host as _, Limits, Outcome, Proof, Root, Shared, Tally, Worker, restrict, vote,
 };
 use rage_uci::{Change, Command, Go, OptionError, Options, ParseError, parse, write_best_move};
 
 use crate::output::{Reply, say, send};
-use crate::screen::Screen;
+use crate::screen::{Endings, Screen};
 use crate::setup::{Game, words};
 use rage_os::{Inbox, LONGEST_LINE, Line, Read};
-use rage_os::{available_bytes, lazy_map, lazy_stack};
+use rage_os::{Shelf, available_bytes, lazy_map, lazy_stack, load_tables};
 
 /// The exit code of a worker whose search would not stop.
 const STUCK: i32 = 70;
@@ -158,6 +158,7 @@ struct Crew<'c, 'm> {
     workers: &'c mut [Option<Searcher<'m>>],
     stacks: &'c mut [Option<ThreadStack>; MAX_THREADS],
     tallies: &'c [Tally],
+    endings: Option<&'c Endings<'c>>,
 }
 
 /// What a line asks the main loop to do. Nothing in it borrows from the line.
@@ -200,7 +201,12 @@ impl Ears<'_> {
     }
 
     /// Obeys commands while the search runs, and returns once it has ended and may be answered.
-    fn listen(&mut self, shared: &Shared<'_, Screen>, watch: &mut Watch, done: impl Fn() -> bool) {
+    fn listen(
+        &mut self,
+        shared: &Shared<'_, Screen<'_>>,
+        watch: &mut Watch,
+        done: impl Fn() -> bool,
+    ) {
         let clock = shared.limits.clock;
         if !shared.pondering.load(Ordering::Relaxed) && clock.hard != u64::MAX {
             watch.deadline = Some(clock.hard.saturating_add(clock.hard / 8 + 20_000_000));
@@ -237,7 +243,7 @@ impl Ears<'_> {
     }
 
     /// Reads what has come in during a search.
-    fn hear(&mut self, shared: &Shared<'_, Screen>, watch: &mut Watch) {
+    fn hear(&mut self, shared: &Shared<'_, Screen<'_>>, watch: &mut Watch) {
         loop {
             match self.inbox.read_line(&mut self.line) {
                 Read::Nothing => return,
@@ -302,7 +308,15 @@ impl Session<'_> {
                 self.options.threads = 1;
                 continue;
             };
-            if let Next::Quit(code) = self.serve_crew(&mut hash, &mut home, &mut stacks, threads) {
+            let mut library = Library::new(self.page);
+            let folders = self.options.syzygy_path;
+            let endings = library.open(folders.as_bytes());
+            let next =
+                self.serve_crew(&mut hash, &mut home, &mut stacks, threads, endings.as_ref());
+            if let Some(endings) = endings {
+                endings.tables.files.close();
+            }
+            if let Next::Quit(code) = next {
                 return code;
             }
         }
@@ -346,6 +360,7 @@ impl Session<'_> {
         home: &mut MemoryMap,
         stacks: &mut [Option<ThreadStack>; MAX_THREADS],
         threads: usize,
+        endings: Option<&Endings<'_>>,
     ) -> Next {
         let words = hash.capacity() / size_of::<AtomicU64>() / CLUSTER_WORDS * CLUSTER_WORDS;
         let mut arena = home.arena();
@@ -373,6 +388,7 @@ impl Session<'_> {
             workers,
             stacks,
             tallies,
+            endings,
         };
         // Touching the pages now is cheaper than during the first search.
         crew.clear_table();
@@ -426,9 +442,9 @@ impl Session<'_> {
             Command::NewGame => return Ask::NewGame,
             Command::Quit => return Ask::Quit,
             Command::SetOption { name, value } => match self.options.set(name, value) {
-                Ok(Change::Resources) => *stale = true,
+                Ok(Change::Resources | Change::Syzygy) => *stale = true,
                 Ok(Change::ClearHash) => return Ask::ClearHash,
-                Ok(Change::None | Change::EvalFile | Change::Syzygy) => {}
+                Ok(Change::None | Change::EvalFile) => {}
                 Err(error) => complain(name, value, error),
             },
             Command::Position { fen, moves } => {
@@ -570,7 +586,20 @@ impl Session<'_> {
     /// Searches while listening for commands. Returns an exit code if the session is over.
     fn search(&mut self, crew: &mut Crew<'_, '_>, job: &Job) -> Option<i32> {
         let game = self.game.as_ref()?;
-        let screen = Screen::new(self.clock, self.options.chess960, self.options.show_wdl);
+        let options = &self.options;
+        let endings = crew.endings.map(|e| Endings {
+            fifty_moves: options.syzygy_fifty_moves,
+            ..*e
+        });
+        let endings = endings.as_ref();
+        let screen = Screen::new(self.clock, endings, options.chess960, options.show_wdl);
+        let limit = u32::try_from(options.syzygy_probe_limit).unwrap_or(0);
+        let men = endings.map_or(0, |e| u32::try_from(e.tables.men).unwrap_or(0).min(limit));
+        // At the root the tables choose the moves; after that the search is on its own, to find
+        // the way to mate.
+        let kept = endings
+            .filter(|_| game.position.occupied().len() <= men)
+            .and_then(|e| best_kept(e, game, &job.moves));
         let (stop, pondering) = (AtomicBool::new(false), AtomicBool::new(job.ponder));
         let answer = Answer::new();
         crew.table.next_search();
@@ -585,12 +614,15 @@ impl Session<'_> {
             tallies: crew.tallies,
             answer: &answer,
             limits: job.limits,
-            lines: self.options.multi_pv,
+            lines: options.multi_pv,
+            proven_men: if kept.is_some() { 0 } else { men },
+            proven_depth: i32::try_from(options.syzygy_probe_depth).unwrap_or(1),
+            proof: kept.map(|(_, proof)| proof),
         };
         let root = Root {
             position: &game.position,
             keys: &game.keys,
-            moves: &job.moves,
+            moves: kept.as_ref().map_or(&job.moves, |(moves, _)| moves),
         };
         let mut watch = Watch {
             released: !(job.infinite || job.ponder),
@@ -641,7 +673,7 @@ impl Session<'_> {
     /// Shows the final lines and the best move in one piece.
     fn conclude(
         crew: &Crew<'_, '_>,
-        shared: &Shared<'_, Screen>,
+        shared: &Shared<'_, Screen<'_>>,
         outcomes: &[Option<Outcome>; MAX_THREADS],
     ) {
         let mut found = [Outcome::NOTHING; MAX_THREADS];
@@ -678,6 +710,74 @@ impl Session<'_> {
     }
 }
 
+/// Keeps the moves that preserve the result the tables promise.
+fn best_kept(endings: &Endings<'_>, game: &Game, moves: &MoveList) -> Option<(MoveList, Proof)> {
+    let position = &game.position;
+    let repeated = game.keys.occurrences(position) > 0;
+    let proof = endings.prove(position)?;
+    let mut best = i32::MIN;
+    let mut kept = MoveList::new();
+    for m in moves.as_slice() {
+        let rank = endings.tables.rank(position, repeated, *m)?;
+        if rank > best {
+            best = rank;
+            kept = MoveList::new();
+        }
+        if rank == best {
+            kept.push(*m);
+        }
+    }
+    Some((kept, proof))
+}
+
+/// Memory for what is read from files.
+struct Library {
+    lists: Option<MemoryMap>,
+    heads: Option<MemoryMap>,
+}
+
+impl Library {
+    /// Costs nothing until something is read.
+    fn new(page: usize) -> Self {
+        Self {
+            lists: lazy_map(64 << 20, page, false).ok(),
+            heads: lazy_map(256 << 20, page, false).ok(),
+        }
+    }
+
+    /// Looks for endgame tables where the options say.
+    fn open<'a>(&'a mut self, folders: &'a [u8]) -> Option<Endings<'a>> {
+        if folders.is_empty() || folders == b"<empty>" {
+            return None;
+        }
+        let (Some(lists), Some(heads)) = (&mut self.lists, &mut self.heads) else {
+            say(format_args!(
+                "info string not enough memory for the tables\n"
+            ));
+            return None;
+        };
+        let mut shelf = Shelf {
+            lists: &mut lists.arena(),
+            heads: &mut heads.arena(),
+        };
+        let Ok(tables) = load_tables(folders, &mut shelf) else {
+            say(format_args!(
+                "info string not enough memory for the tables\n"
+            ));
+            return None;
+        };
+        let usable = tables.results.iter().filter(|(_, t)| t.is_some()).count();
+        say(format_args!(
+            "info string {usable} endgame tables with up to {} men\n",
+            tables.men
+        ));
+        Some(Endings {
+            tables,
+            fifty_moves: true,
+        })
+    }
+}
+
 fn complain(name: &[u8], value: &[u8], error: OptionError) {
     #[cfg(feature = "tune")]
     if let (OptionError::Unknown, Some(param), Some(value)) = (
@@ -710,7 +810,7 @@ struct Watch {
 }
 
 impl Watch {
-    fn halt(&mut self, shared: &Shared<'_, Screen>) {
+    fn halt(&mut self, shared: &Shared<'_, Screen<'_>>) {
         shared.stop.store(true, Ordering::Relaxed);
         self.released = true;
         let limit = shared.host.nanos().saturating_add(PATIENCE_NANOS / 6);

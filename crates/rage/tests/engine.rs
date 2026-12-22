@@ -48,6 +48,8 @@ fn main(args: ProcessArgs) -> i32 {
             threads_come_and_go,
             leaves_when_told,
             leaves_when_input_ends,
+            endgame_tables_win_the_game,
+            folders_without_tables,
             survives_a_crash_while_searching,
             survives_a_crash_while_idle,
             survives_many_crashes,
@@ -563,6 +565,62 @@ fn leaves_when_input_ends(t: &Tester) -> Outcome {
     })
 }
 
+const TABLES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../rage-tb/tests/data");
+
+/// With tables the engine has to mate from any won position before the 50-move rule strikes,
+/// however little it searches.
+fn endgame_tables_win_the_game(t: &Tester) -> Outcome {
+    talk(t, |e| {
+        let mut line = Text::<4096>::new();
+        let good = write!(line, "setoption name SyzygyPath value {TABLES}\nisready\n").is_ok();
+        t.ensure(good, format_args!("the path is too long"))?;
+        let found = e.ask(line.as_str(), "info string")?;
+        t.ensure(
+            found.as_str().starts_with("info string 8 endgame tables"),
+            format_args!("{found}"),
+        )?;
+        for fen in [
+            "8/8/8/8/8/2k5/8/K6R w - - 0 1",
+            "8/8/8/3k4/8/8/8/K6Q b - - 0 1",
+            "8/8/8/4k3/8/4K3/4P3/8 b - - 0 1",
+        ] {
+            let Ok(mut position) = Position::from_fen(fen.as_bytes()) else {
+                return t.fail(format_args!("bad position {fen}"));
+            };
+            let mut game = Text::<4096>::new();
+            let mut wrote = write!(game, "position fen {fen} moves");
+            while !MoveList::legal(&position).is_empty() {
+                t.ensure(
+                    position.halfmoves() < 100 && wrote.is_ok(),
+                    format_args!("no progress: {game}"),
+                )?;
+                e.tell(game.as_str());
+                let answer = e.ask("\ngo nodes 30\n", "bestmove")?;
+                let Some(m) = position.parse_uci(best(&answer).as_bytes()) else {
+                    return t.fail(format_args!("{answer} is not legal: {game}"));
+                };
+                wrote = write!(game, " {}", best(&answer));
+                position = position.play(m);
+            }
+            t.ensure(position.in_check(), format_args!("not won: {game}"))?;
+        }
+        Ok(())
+    })
+}
+
+fn folders_without_tables(t: &Tester) -> Outcome {
+    talk(t, |e| {
+        for path in ["/no/such/folder", "/dev/null:::/etc", "<empty>", ""] {
+            let mut line = Text::<256>::new();
+            let good = write!(line, "setoption name SyzygyPath value {path}\nisready\n").is_ok();
+            t.ensure(good, format_args!("the path is too long"))?;
+            let _ = e.ask(line.as_str(), "readyok")?;
+            e.move_in("8/8/8/8/8/2k5/8/K6R w - - 0 1", "go nodes 100")?;
+        }
+        Ok(())
+    })
+}
+
 fn survives_a_crash_while_searching(t: &Tester) -> Outcome {
     let fen = "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1";
     let mut line = Text::<256>::new();
@@ -587,7 +645,9 @@ fn survives_a_crash_while_searching(t: &Tester) -> Outcome {
         // Without any progress a sensible move is played all the same.
         e.tell("go infinite\n");
         kill(e.worker()?);
-        let answer = e.wait_for("bestmove")?;
+        // The worker may have died before it was asked. Then its successor is searching, and
+        // rightly does so until it is stopped.
+        let answer = e.ask("stop\n", "bestmove")?;
         e.legal(fen, &answer)?;
         e.is_quiet()
     })

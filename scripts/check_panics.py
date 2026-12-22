@@ -10,7 +10,7 @@ import re
 import subprocess
 import sys
 
-OURS = re.compile(r"\brage_(core|search|nnue|tb|simd|uci|os|chess)::")
+OURS = re.compile(r"\brage_(core|search|nnue|tb|uci|os|chess)::")
 PANIC = re.compile(
     r"core::(panicking|option::(unwrap|expect)_failed|result::unwrap_failed)|slice_index_fail"
 )

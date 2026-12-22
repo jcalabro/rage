@@ -22,6 +22,6 @@ pub use evaluator::Evaluator;
 pub use histories::{HISTORY_WORDS, Histories};
 pub use limits::{Clock, Limits};
 pub use score::{DRAW, INFINITE, MATE, MAX_EVAL, MAX_PLY, NO_SCORE, is_decisive, mate_distance};
-pub use shared::{Answer, Host, Report, Shared, Tally};
+pub use shared::{Answer, Host, Proof, Report, Shared, Tally};
 pub use table::{Bound, CLUSTER_WORDS, Entry, HashTable};
 pub use think::{Outcome, Root, Worker, restrict, vote};
