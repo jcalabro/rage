@@ -14,6 +14,8 @@ categories = ["games", "no-std"]
 publish = false
 
 [workspace.dependencies]
+rage-search = { path = "crates/rage-search" }
+rage-uci = { path = "crates/rage-uci" }
 rage-core = { path = "crates/rage-core" }
 rage-testkit = { path = "crates/rage-testkit" }
 
@@ -183,5 +185,7 @@ module_name_repetitions = "allow"
 multiple_crate_versions = "allow"
 redundant_pub_crate = "allow"
 similar_names = "allow"
+useless_let_if_seq = "allow"
+struct_field_names = "allow"
 many_single_char_names = "allow"
 cargo_common_metadata = "allow"

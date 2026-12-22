@@ -19,6 +19,15 @@ doctest = false
 bench = false
 
 [dependencies]
+rage-core.workspace = true
+
+[dev-dependencies]
+carbyne-sys.workspace = true
+rage-testkit.workspace = true
+
+[[test]]
+name = "protocol"
+harness = false
 
 [lints]
 workspace = true

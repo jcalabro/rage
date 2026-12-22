@@ -195,6 +195,10 @@ version = "0.1.0"
 [[package]]
 name = "rage-search"
 version = "0.1.0"
+dependencies = [
+ "carbyne-sys",
+ "rage-core",
+]
 
 [[package]]
 name = "rage-simd"
@@ -217,3 +221,8 @@ dependencies = [
 [[package]]
 name = "rage-uci"
 version = "0.1.0"
+dependencies = [
+ "carbyne-sys",
+ "rage-core",
+ "rage-testkit",
+]
