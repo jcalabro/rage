@@ -146,7 +146,7 @@ params! {
     reduction_check = 900 in 0..=3000;
     reduction_hash_pv = 900 in 0..=3000;
     reduction_hash_capture = 800 in 0..=3000;
-    reduction_history = 1024 in 0..=4000;
+    reduction_history = 1300 in 0..=4000;
     reduction_noisy = 700 in 0..=2500;
     reduction_deeper = 45 in 10..=200;
 

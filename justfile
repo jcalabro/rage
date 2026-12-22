@@ -133,7 +133,14 @@ try new old test="0,8" *options: lab
 
 # Test several option changes in the same games: `just batch tune 0,8 null_base=5 singular_depth=6`
 batch engine test="0,8" *changes: lab
-    data/lab/bin/rage-lab batch --engine data/lab/bin/{{engine}} --test {{test}} --risk 0.05,0.2 --log lab/results.jsonl --faults data/lab/faults.txt --progress 30 $(printf -- '--try %s ' {{changes}})
+    #!/usr/bin/env bash
+    # Whatever starts with -- and all that follows goes to rage-lab as it is.
+    set -euo pipefail
+    options=()
+    for change in {{changes}}; do
+        [[ ${#options[@]} = 0 && $change != --* ]] && tries+=(--try "$change") || options+=("$change")
+    done
+    data/lab/bin/rage-lab batch --engine data/lab/bin/{{engine}} --test {{test}} --risk 0.05,0.2 --log lab/results.jsonl --faults data/lab/faults.txt --progress 30 "${tries[@]}" "${options[@]}"
 
 # What is each search feature worth? The whole engine against the engine without it, one by one
 ablate engine="tune" *features: lab

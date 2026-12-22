@@ -1,7 +1,8 @@
 """Search for hours on every thread with a large hash table, and watch for trouble.
 
 Mixes what an analyst's computer goes through: long searches, short ones, pondering, many lines,
-tables, new games, and changes of hash size and threads. Fails if the engine restarts, plays an
+tables, new games, and changes of hash size and threads. Short searches (--longest 10) find faults
+of starting and stopping sooner; memory that keeps growing shows in the reports. Fails if the engine restarts, plays an
 illegal move, answers late, or keeps taking more memory.
 """
 
@@ -27,6 +28,17 @@ POSITIONS = [
 ]
 
 
+# The supervisor restarted the engine, the search ran on, a move was not legal, or memory ran out.
+BAD = [
+    "failed",
+    "does not stop",
+    "illegal",
+    "not legal",
+    "not enough memory",
+    "dropped",
+]
+
+
 class Trouble(Exception):
     """Something that must not happen."""
 
@@ -35,8 +47,12 @@ class Engine:
     """The engine under test."""
 
     def __init__(self, path: str) -> None:
+        # At the lowest priority, because somebody may want to work in the meantime.
         self.process = subprocess.Popen(
-            [path], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0
+            ["nice", "-n", "19", path],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            bufsize=0,
         )
         assert self.process.stdin
         assert self.process.stdout
@@ -44,6 +60,7 @@ class Engine:
         self.rest = b""
         self.nodes = 0
         self.searched = 0
+        self.said: set[str] = set()
 
     def tell(self, line: str) -> None:
         """Send one line."""
@@ -57,8 +74,11 @@ class Engine:
             if found:
                 self.rest = rest
                 text = line.decode()
-                if "failed" in text or "does not stop" in text:
+                if any(sign in text for sign in BAD):
                     raise Trouble(text)
+                if text.startswith("info string") and text not in self.said:
+                    self.said.add(text)
+                    print(text, flush=True)
                 if " nodes " in text:
                     words = text.split()
                     self.nodes = int(words[words.index("nodes") + 1])
@@ -95,27 +115,31 @@ def search(engine: Engine, rng: random.Random, longest: float) -> None:
     if rng.random() < 0.3:
         engine.tell("ucinewgame")
     engine.ready()
-    engine.tell(f"position {rng.choice(POSITIONS)}")
+    position = rng.choice(POSITIONS)
+    engine.tell(f"position {position}")
     seconds = min(longest, rng.expovariate(1 / (longest / 5)) + 0.05)
     kind = rng.randrange(4)
     if kind == 0:
         engine.tell("go infinite")
         time.sleep(seconds)
         engine.tell("stop")
-        engine.wait_for("bestmove", 2)
+        answer = engine.wait_for("bestmove", 2)
     elif kind == 1:
         engine.tell(f"go ponder movetime {seconds * 500:.0f}")
         time.sleep(seconds / 2)
         engine.tell("ponderhit")
-        engine.wait_for("bestmove", seconds / 2 + 2)
+        answer = engine.wait_for("bestmove", seconds / 2 + 2)
     elif kind == 2:
         clock = round(seconds * 20_000)
         engine.tell(f"go wtime {clock} btime {clock} winc 100 binc 100")
-        engine.wait_for("bestmove", clock / 1000)
+        answer = engine.wait_for("bestmove", clock / 1000)
     else:
         engine.tell(f"go movetime {seconds * 1000:.0f}")
-        engine.wait_for("bestmove", seconds + 2)
+        answer = engine.wait_for("bestmove", seconds + 2)
     engine.searched += engine.nodes
+    # Playing the move complains if it is not legal; the rules are tested elsewhere.
+    engine.tell(f"position {position} moves {answer.split()[1]}")
+    engine.ready()
 
 
 def main() -> int:
@@ -151,11 +175,11 @@ def main() -> int:
             if memory > options.hash * 1.1 + 2000:
                 raise Trouble(f"{memory} MB in use")
             hours = (time.monotonic() - begun) / 3600
-            if hours >= options.hours or hours >= shown + 0.5:
+            if hours >= options.hours or hours >= shown + 0.1:
                 shown = hours
                 print(
                     f"{hours:.2f} h, {count} searches, {engine.searched / 1e12:.3f} trillion "
-                    f"nodes, at most {largest} MB",
+                    f"nodes, {memory} MB in use, at most {largest}",
                     flush=True,
                 )
             if hours >= options.hours:
