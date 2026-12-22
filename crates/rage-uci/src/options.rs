@@ -10,7 +10,7 @@ const MAX_THREADS: i64 = 1024;
 const MAX_LINES: i64 = 256;
 const MAX_OVERHEAD_MS: i64 = 5000;
 /// The longest path an option may hold.
-pub(crate) const MAX_PATH: usize = 1024;
+pub const MAX_PATH: usize = 1024;
 
 /// Every option the engine has, with its current value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

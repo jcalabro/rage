@@ -57,6 +57,22 @@ build:
 binary: build
     {{env}} python3 scripts/check_binary.py target/{{target}}/release/rage-chess
 
+# Build the engine for each level of processor into data/release, and check where each one runs
+release:
+    ./scripts/env.sh release python3 scripts/release.py
+
+# Compare the network's fast code with its definition, built for each level of processor
+test-levels scale="20":
+    for level in x86-64 x86-64-v2 x86-64-v3 x86-64-avx512; do \
+        echo "$level"; \
+        CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="$({{env}} python3 scripts/rustflags.py $level)" RAGE_SCALE={{scale}} \
+        {{env}} cargo test -q -p rage-nnue --profile armed --target-dir target/levels-$level 2>&1 | grep -E "passed|FAIL|^error" || exit 1; \
+    done
+
+# Compare our source with other engines. Prints scores only: nobody may read the others' code
+similarity:
+    {{env}} python3 scripts/similarity.py
+
 # Check that no engine code in the play build can reach a panic
 panics:
     {{env}} cargo build -q --profile profiling --bin rage-chess
@@ -76,6 +92,16 @@ soak-rules millions="1000" seed="1":
     seq 32 | RAGE_SCALE=$scale RAGE_TIMES=1 xargs -P 32 -I{} env RAGE_SEED=$(( {{seed}} * 1000 )){} nice "$bin" agrees > target/soak-rules.log 2>&1 || true
     grep -h FAIL -A1 target/soak-rules.log && exit 1
     awk '/plies compared/ { n += $3 } END { printf "%.0f million plies compared, no difference\n", n / 1e6 }' target/soak-rules.log
+
+# Random UCI sessions with random kills, on all cores
+soak-sessions minutes="1" seed="1":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    {{env}} cargo test -q -p rage --profile armed --no-run
+    bin=$({{env}} python3 scripts/newest.py armed engine)
+    export bin end=$(( $(date +%s) + {{minutes}} * 60 ))
+    seq 32 | xargs -P 32 -I{} bash -c 'n=0; while [ $(date +%s) -lt $end ]; do n=$((n + 1)); RAGE_SEED=$(( {{seed}} * 1000000 + {} * 10000 + n )) RAGE_SCALE=20 nice "$bin" survives_random || exit 255; done' > target/soak-sessions.log 2>&1 || { grep -h -A2 FAIL target/soak-sessions.log; exit 1; }
+    awk '/ passed/ { n += 160 } END { printf "%d sessions of 40 commands, no fault\n", n }' target/soak-sessions.log
 
 # Mutation testing: does any test notice when a line of this crate is broken? A mutant that hangs
 # (exit code 3) was noticed too.
@@ -113,6 +139,10 @@ speed new old *options: lab
 # How many nodes a move does Stockfish 19 need to be as strong as this engine?
 ladder engine *options: lab
     {{env}} python3 scripts/ladder.py {{engine}} {{options}}
+
+# How much faster is the engine with more threads?
+scaling engine *options:
+    {{env}} python3 scripts/scaling.py data/lab/bin/{{engine}} {{options}}
 
 # Kill engine processes at random during a match; no game may be lost by it
 chaos seconds="45": lab

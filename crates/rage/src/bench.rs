@@ -5,11 +5,13 @@ use carbyne_sys::ProcessArgs;
 use carbyne_sys::os::time::OsClockSource;
 use carbyne_sys::sync::atomic::{AtomicBool, AtomicU64};
 use rage_core::{MoveList, Position};
+use rage_nnue::Neural;
 use rage_search::{
-    Answer, CLUSTER_WORDS, Classic, HISTORY_WORDS, HashTable, Histories, Host, Limits, Report,
-    Root, Shared, Tally, Worker,
+    Answer, CLUSTER_WORDS, HISTORY_WORDS, HashTable, Histories, Host, Limits, Report, Root, Shared,
+    Tally, Worker,
 };
 
+use crate::network::built_in;
 use crate::output::say;
 use crate::setup::Game;
 use rage_os::lazy_map;
@@ -81,10 +83,10 @@ pub(crate) fn run(args: ProcessArgs, depth: i32) -> i32 {
     ) else {
         return 1;
     };
-    let Some(histories) = Histories::new(histories) else {
+    let (Some(histories), Some(network)) = (Histories::new(histories), built_in()) else {
         return 1;
     };
-    let mut worker = Worker::new(Classic::new(), histories);
+    let mut worker = Worker::new(Neural::new(network), histories);
     let table = HashTable::new(words);
     let clock = OsClockSource::from_args(args);
     let (mut nodes, mut nanos) = (0, 0);

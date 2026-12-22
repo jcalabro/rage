@@ -10,5 +10,5 @@ mod options;
 mod reply;
 
 pub use command::{Command, Go, ParseError, parse, parse_int};
-pub use options::{Change, OptionError, Options};
+pub use options::{Change, MAX_PATH, OptionError, Options};
 pub use reply::{Bound, Info, Score, Wdl, write_best_move, write_info};

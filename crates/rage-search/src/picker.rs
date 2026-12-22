@@ -3,11 +3,30 @@ use rage_core::{Bitboard, Kind, Move, MoveSink, Position, Stage, Table};
 use crate::histories::Histories;
 use crate::params as p;
 
-/// A move and how promising it looks.
-#[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct Scored {
-    pub m: Move,
-    pub score: i32,
+/// A move and how promising it looks, in one number: the score above, the move in the low bits.
+/// So the best of many moves is simply the largest number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Scored(i64);
+
+impl Scored {
+    pub(crate) const NONE: Self = Self(0);
+
+    #[inline]
+    fn new(m: Move, score: i32) -> Self {
+        Self((i64::from(score) << 16) | i64::from(m.bits()))
+    }
+
+    #[inline]
+    #[expect(clippy::cast_possible_truncation, reason = "the move is the low bits")]
+    const fn m(self) -> Move {
+        Move::from_bits(self.0.cast_unsigned() as u16)
+    }
+
+    #[inline]
+    #[expect(clippy::cast_possible_truncation, reason = "a score has 32 bits")]
+    const fn score(self) -> i32 {
+        (self.0 >> 16) as i32
+    }
 }
 
 /// One stack of moves for the whole line being searched. Each node uses the part above its
@@ -23,7 +42,7 @@ struct Pusher<'a> {
 impl MoveSink for Pusher<'_> {
     #[inline]
     fn push(&mut self, m: Move) {
-        self.stack[self.end] = Scored { m, score: 0 };
+        self.stack[self.end] = Scored::new(m, 0);
         self.end += 1;
     }
 }
@@ -116,11 +135,12 @@ impl Picker {
                 }
                 Step::MakeNoisy => {
                     self.generate(stack, position, Stage::Noisy);
-                    for at in self.next..self.end {
-                        let m = stack[at].m;
+                    for slot in stack.range_mut(self.next..self.end) {
+                        let m = slot.m();
                         let gain = position.captured(m).map_or(0, victim_value)
                             + m.promotion().map_or(0, victim_value);
-                        stack[at].score = gain * 32 + histories.capture_score(position, m);
+                        let score = gain * 32 + histories.capture_score(position, m);
+                        *slot = Scored::new(m, score);
                     }
                     self.step = Step::GoodNoisy;
                 }
@@ -129,13 +149,13 @@ impl Picker {
                         self.step = Step::MakeQuiet;
                         continue;
                     };
-                    if best.m == self.hash_move {
+                    if best.m() == self.hash_move {
                         continue;
                     }
                     let good = p::use_exchange() == 0
-                        || position.exchange_gains(best.m, self.threshold - best.score / 1024);
+                        || position.exchange_gains(best.m(), self.threshold - best.score() / 1024);
                     if good {
-                        return Some(best.m);
+                        return Some(best.m());
                     }
                     stack[self.bad_end] = best;
                     self.bad_end += 1;
@@ -145,10 +165,10 @@ impl Picker {
                     if self.want_quiets {
                         self.next = self.end;
                         self.generate(stack, position, Stage::Quiet);
-                        for at in self.next..self.end {
-                            let m = stack[at].m;
-                            stack[at].score =
-                                histories.quiet_score(position, m, quiet.threats, &quiet.earlier);
+                        let rows = histories.quiet_rows(position, &quiet.earlier);
+                        for slot in stack.range_mut(self.next..self.end) {
+                            let m = slot.m();
+                            *slot = Scored::new(m, rows.score(position, m, quiet.threats));
                         }
                         self.step = Step::Quiet;
                     }
@@ -159,14 +179,14 @@ impl Picker {
                         continue;
                     }
                     match self.take_best(stack) {
-                        Some(best) if best.m == self.hash_move => {}
-                        Some(best) => return Some(best.m),
+                        Some(best) if best.m() == self.hash_move => {}
+                        Some(best) => return Some(best.m()),
                         None => self.step = Step::BadNoisy,
                     }
                 }
                 Step::BadNoisy => {
                     if self.bad_next < self.bad_end {
-                        let m = stack[self.bad_next].m;
+                        let m = stack[self.bad_next].m();
                         self.bad_next += 1;
                         return Some(m);
                     }
@@ -189,19 +209,14 @@ impl Picker {
     /// Swaps the best remaining move to the front and takes it.
     #[inline]
     fn take_best(&mut self, stack: &mut MoveStack) -> Option<Scored> {
-        if self.next >= self.end {
-            return None;
+        let (first, rest) = stack.range_mut(self.next..self.end).split_first_mut()?;
+        // Swapping through the whole list needs no branch that the processor could guess wrong.
+        for other in rest {
+            let (low, high) = (*other.min(first), *other.max(first));
+            *other = low;
+            *first = high;
         }
-        let mut best = self.next;
-        for at in self.next + 1..self.end {
-            if stack[at].score > stack[best].score {
-                best = at;
-            }
-        }
-        let found = stack[best];
-        stack[best] = stack[self.next];
-        stack[self.next] = found;
         self.next += 1;
-        Some(found)
+        Some(*first)
     }
 }

@@ -128,12 +128,13 @@ impl<'a> Neural<'a> {
             from -= 1;
         }
         while from < self.ply {
-            let before = half[from].sums;
             from += 1;
             let delta = &self.deltas[from];
-            let half = &mut half[from];
-            half.ready = true;
-            follow(&self.network, view, delta, &before, &mut half.sums);
+            // There always is a previous ply here.
+            if let Some((before, half)) = half.after_previous(from) {
+                half.ready = true;
+                follow(&self.network, view, delta, &before.sums, &mut half.sums);
+            }
         }
     }
 

@@ -3,6 +3,10 @@
 [build]
 target = "x86_64-unknown-linux-gnu"
 
+# The network that is built into the engine. Set the variable to try another one.
+[env]
+RAGE_NET = { value = "nets/rage.net", relative = true }
+
 [target.x86_64-unknown-linux-gnu]
 linker = "mold"
 rustflags = [
@@ -20,6 +24,9 @@ rustflags = [
   "-C", "link-arg=--build-id=none",
   "-C", "link-arg=-z",
   "-C", "link-arg=pack-relative-relocs",
+  # Vector loops as wide as the registers allow for the smallest numbers in them. Without this the
+  # last layer of the network uses a quarter of a register.
+  "-C", "llvm-args=-vectorizer-maximize-bandwidth",
 ]
 
 [target.aarch64-unknown-linux-gnu]

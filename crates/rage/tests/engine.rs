@@ -35,6 +35,7 @@ fn main(args: ProcessArgs) -> i32 {
             instant_ponderhit,
             pondering_waits_for_the_gui,
             infinite_waits_for_stop,
+            hasty_commands,
             no_time_left,
             fixed_time_is_kept,
             finished_games,
@@ -51,6 +52,7 @@ fn main(args: ProcessArgs) -> i32 {
             endgame_tables_win_the_game,
             folders_without_tables,
             opening_book,
+            another_network,
             survives_a_crash_while_searching,
             survives_a_crash_while_idle,
             survives_many_crashes,
@@ -354,6 +356,33 @@ fn infinite_waits_for_stop(t: &Tester) -> Outcome {
     })
 }
 
+/// Commands for a search that has not begun, because another one is still running.
+fn hasty_commands(t: &Tester) -> Outcome {
+    for (lines, answers) in [
+        ("go movetime 20\ngo infinite\nstop\n", 2),
+        ("go infinite\ngo infinite\nstop\n", 2),
+        ("go infinite\ngo infinite\ngo infinite\nstop\n", 3),
+        ("go movetime 20\ngo ponder movetime 20\nponderhit\n", 2),
+        (
+            "go ponder movetime 20\ngo ponder movetime 20\nponderhit\n",
+            2,
+        ),
+        (
+            "go infinite\nposition startpos moves e2e4\ngo infinite\nisready\nstop\n",
+            2,
+        ),
+    ] {
+        talk(t, |e| {
+            e.tell(lines);
+            for _ in 0..answers {
+                let _ = e.wait_for("bestmove")?;
+            }
+            e.is_quiet()
+        })?;
+    }
+    Ok(())
+}
+
 fn no_time_left(t: &Tester) -> Outcome {
     talk(t, |e| {
         for go in [
@@ -647,6 +676,31 @@ fn opening_book(t: &Tester) -> Outcome {
     })
 }
 
+fn another_network(t: &Tester) -> Outcome {
+    talk(t, |e| {
+        let built_in = e.ask("position startpos\neval\n", "static evaluation")?;
+        // The same network from a file, something else, nothing, and the built-in one again.
+        for (path, reply) in [
+            (env!("RAGE_NET"), "info string using another network"),
+            (
+                concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"),
+                "info string",
+            ),
+            ("/no/such/file", "info string cannot read"),
+            ("/dev/zero", "info string"),
+            ("<empty>", "readyok"),
+        ] {
+            let mut line = Text::<4096>::new();
+            let good = write!(line, "setoption name EvalFile value {path}\nisready\n");
+            t.ensure(good.is_ok(), format_args!("the path is too long"))?;
+            let _ = e.ask(line.as_str(), reply)?;
+            let value = e.ask("eval\n", "static evaluation")?;
+            t.same(&value.as_str(), &built_in.as_str(), format_args!("{path}"))?;
+        }
+        e.move_in("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1", "go nodes 1000")
+    })
+}
+
 fn folders_without_tables(t: &Tester) -> Outcome {
     talk(t, |e| {
         for path in ["/no/such/folder", "/dev/null:::/etc", "<empty>", ""] {
@@ -736,7 +790,7 @@ fn survives_random_sessions(t: &Tester) -> Outcome {
 /// Sends one random command and returns whether it has to be answered with a move.
 fn random_exchange(rng: &mut Rng, e: &Talk<'_>) -> Result<bool, Failed> {
     let mut line = Text::<4096>::new();
-    let kind = rng.range_u32(12);
+    let kind = rng.range_u32(16);
     let wrote = match kind {
         0 => {
             for _ in 0..rng.range_u32(300) {
@@ -759,6 +813,34 @@ fn random_exchange(rng: &mut Rng, e: &Talk<'_>) -> Result<bool, Failed> {
         3 => write!(line, "setoption name Threads value {}", rng.range_u32(5)),
         4 => write!(line, "setoption name MultiPV value {}", rng.range_u32(5)),
         5..=7 => random_game(rng, &mut line),
+        // The second line of these ends the search that the first one starts.
+        8 => line.write_str("go infinite\nstop"),
+        9 => write!(
+            line,
+            "go ponder wtime {0} btime {0}\n{1}",
+            rng.range_u32(60),
+            if rng.next_bool() { "ponderhit" } else { "stop" }
+        ),
+        10 => write!(
+            line,
+            "setoption name {} value {}",
+            rng.choose(&["SyzygyPath", "BookFile", "EvalFile"])
+                .copied()
+                .unwrap_or_default(),
+            rng.choose(&[
+                TABLES,
+                concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../rage-tb/tests/data/tiny.book"
+                ),
+                env!("RAGE_NET"),
+                "/no/such/file",
+                "<empty>",
+            ])
+            .copied()
+            .unwrap_or_default()
+        ),
+        11 => write!(line, "setoption name OwnBook value {}", rng.next_bool()),
         _ => write!(
             line,
             "go wtime {} btime {} winc {} nodes {}",
@@ -780,7 +862,7 @@ fn random_exchange(rng: &mut Rng, e: &Talk<'_>) -> Result<bool, Failed> {
     if rng.chance(1, 4) {
         pause(u64::from(rng.range_u32(10_000_000)));
     }
-    Ok(kind >= 8)
+    Ok(matches!(kind, 8 | 9 | 12..))
 }
 
 fn random_game(rng: &mut Rng, line: &mut Text<4096>) -> core::fmt::Result {

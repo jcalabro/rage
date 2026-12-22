@@ -27,3 +27,6 @@ rustc-ice-*.txt
 /data/
 /train/.venv/
 __pycache__/
+
+# What crashed programs leave behind
+*.core

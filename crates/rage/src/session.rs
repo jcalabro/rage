@@ -6,21 +6,25 @@
 use core::fmt::Write as _;
 use core::sync::atomic::AtomicUsize;
 
-use carbyne_alloc::MemoryMap;
+use carbyne_alloc::{Align, MemoryMap};
 use carbyne_runtime::thread::{ThreadConfig, ThreadStack, scope};
 use carbyne_sys::os::time::OsClockSource;
 use carbyne_sys::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use carbyne_sys::{Fd, ProcessArgs, exit};
-use rage_core::{Move, MoveList, MoveSink as _, Position, perft};
+use rage_core::{Move, MoveList, MoveSink as _, Position, Text, perft};
 use rage_search::{
-    Answer, CLUSTER_WORDS, Classic, Clock, Evaluator as _, HISTORY_WORDS, HashTable, Histories,
-    Host as _, Limits, Outcome, Proof, Root, Shared, Tally, Worker, restrict, vote,
+    Answer, CLUSTER_WORDS, Clock, HISTORY_WORDS, HashTable, Histories, Host as _, Limits, Outcome,
+    Proof, Root, Shared, Tally, Worker, restrict, vote,
 };
-use rage_uci::{Change, Command, Go, OptionError, Options, ParseError, parse, write_best_move};
+use rage_uci::{
+    Change, Command, Go, MAX_PATH, OptionError, Options, ParseError, parse, write_best_move,
+};
 
+use crate::network::built_in;
 use crate::output::{Reply, say, send};
 use crate::screen::{Endings, Screen};
 use crate::setup::{Game, words};
+use rage_nnue::{NETWORK_BYTES, Network, Neural};
 use rage_os::{Inbox, LONGEST_LINE, Line, Read};
 use rage_os::{Shelf, available_bytes, file_bytes, lazy_map, lazy_stack, load_tables, read_file};
 use rage_tb::Book;
@@ -36,7 +40,7 @@ const SEARCH_STACK: usize = 64 << 20;
 /// How long a search may take to notice that it has to stop before it counts as stuck.
 const PATIENCE_NANOS: u64 = 3_000_000_000;
 
-type Searcher<'a> = Worker<'a, Classic>;
+type Searcher<'a> = Worker<'a, Neural<'a>>;
 
 /// Runs the engine on standard input and output until told to quit.
 pub(crate) fn run(args: ProcessArgs) -> i32 {
@@ -119,6 +123,19 @@ impl Later<'_> {
         }
     }
 
+    /// The commands waiting, oldest first.
+    fn commands(&self) -> impl Iterator<Item = Command<'_>> {
+        let waiting = self.bytes.get(self.start..self.end).unwrap_or_default();
+        waiting
+            .split(|b| *b == b'\n')
+            .filter_map(|line| parse(line).ok())
+    }
+
+    /// Whether another search is waiting to be started.
+    fn has_go(&self) -> bool {
+        self.commands().any(|c| matches!(c, Command::Go(_)))
+    }
+
     fn pop(&mut self, line: &mut Line<'_>) -> bool {
         let waiting = self.bytes.get(self.start..self.end).unwrap_or_default();
         let Some(len) = waiting.iter().position(|b| *b == b'\n') else {
@@ -174,6 +191,7 @@ enum Ask {
     Go(Job),
     NewGame,
     ClearHash,
+    Eval,
     /// The GUI waits until everything set so far is in effect.
     Ready,
     Quit,
@@ -214,6 +232,7 @@ impl Ears<'_> {
         if !shared.pondering.load(Ordering::Relaxed) && clock.hard != u64::MAX {
             watch.deadline = Some(clock.hard.saturating_add(clock.hard / 8 + 20_000_000));
         }
+        self.recall(shared, watch);
         loop {
             let seen = self.inbox.signal().current();
             self.hear(shared, watch);
@@ -245,6 +264,26 @@ impl Ears<'_> {
         }
     }
 
+    /// Finds what was already said about this search before it began.
+    ///
+    /// A GUI should wait for one answer before it asks for the next. If it does not, `stop` and
+    /// `ponderhit` may have come before we got to the `go` they are meant for.
+    fn recall(&self, shared: &Shared<'_, Screen<'_>>, watch: &mut Watch) {
+        for command in self.later.commands() {
+            if matches!(command, Command::Go(_)) {
+                // Nothing after this is about us, so nothing could end an endless search.
+                if !watch.released {
+                    watch.halt(shared);
+                }
+                return;
+            } else if command == Command::Stop {
+                watch.halt(shared);
+            } else if command == Command::PonderHit {
+                watch.ponder_hit(shared);
+            }
+        }
+    }
+
     /// Reads what has come in during a search.
     fn hear(&mut self, shared: &Shared<'_, Screen<'_>>, watch: &mut Watch) {
         loop {
@@ -263,27 +302,35 @@ impl Ears<'_> {
             }
             match parse(self.line.as_bytes()) {
                 Ok(Command::IsReady) => say(format_args!("readyok\n")),
-                Ok(Command::Stop) => watch.halt(shared),
+                Ok(Command::Stop) => {
+                    watch.halt(shared);
+                    self.keep_for_next();
+                }
                 Ok(Command::Quit) => {
                     watch.quitting = true;
                     watch.halt(shared);
                 }
                 Ok(Command::PonderHit) => {
-                    if shared.pondering.load(Ordering::Relaxed) {
-                        shared.pondering.store(false, Ordering::Relaxed);
-                        watch.released |= !watch.infinite;
-                        let (now, clock) = (shared.host.nanos(), shared.limits.clock);
-                        if now >= clock.soft {
-                            watch.halt(shared);
-                        } else if clock.hard != u64::MAX {
-                            watch.deadline = Some(clock.hard.saturating_add(20_000_000));
-                        }
+                    watch.ponder_hit(shared);
+                    self.keep_for_next();
+                }
+                Ok(Command::Go(_)) => {
+                    self.later.push(self.line.as_bytes());
+                    if !watch.released {
+                        watch.halt(shared);
                     }
                 }
                 Ok(Command::Nothing | Command::Debug(_)) => {}
                 Ok(_) => self.later.push(self.line.as_bytes()),
                 Err(error) => say(format_args!("info string {error}\n")),
             }
+        }
+    }
+
+    /// The current line may be meant for a search that is still waiting to be started.
+    fn keep_for_next(&mut self) {
+        if self.later.has_go() {
+            self.later.push(self.line.as_bytes());
         }
     }
 }
@@ -312,8 +359,17 @@ impl Session<'_> {
                 continue;
             };
             let mut library = Library::new(self.page);
-            let (folders, book) = (self.options.syzygy_path, self.options.book_file);
-            let shelves = library.open(folders.as_bytes(), book.as_bytes(), self.page);
+            let names = Names {
+                tables: self.options.syzygy_path,
+                book: self.options.book_file,
+                network: self.options.eval_file,
+            };
+            let Some(shelves) = library.open(&names, self.page) else {
+                say(format_args!(
+                    "info string the engine was built without a network\n"
+                ));
+                return 1;
+            };
             let next = self.serve_crew(&mut hash, &mut home, &mut stacks, threads, &shelves);
             if let Some(endings) = shelves.endings {
                 endings.tables.files.close();
@@ -380,7 +436,7 @@ impl Session<'_> {
         )]
         let workers = arena.alloc_with(threads, |_| {
             let histories = Histories::new(parts.next()?)?;
-            Some(Worker::new(Classic::new(), histories))
+            Some(Worker::new(Neural::new(shelves.network), histories))
         });
         let Ok(workers) = workers else {
             return Next::Quit(1);
@@ -406,7 +462,7 @@ impl Session<'_> {
             }
             let ask = self.understand(&mut stale);
             // Changed resources are built once the GUI needs them, not for every option.
-            if stale && matches!(ask, Ask::Go(_) | Ask::Ready | Ask::NewGame) {
+            if stale && matches!(ask, Ask::Go(_) | Ask::Ready | Ask::NewGame | Ask::Eval) {
                 self.ears.later.unpop(self.ears.line.as_bytes());
                 return Next::Rebuild;
             }
@@ -424,6 +480,7 @@ impl Session<'_> {
                 }
                 Ask::NewGame => crew.forget(),
                 Ask::ClearHash => crew.clear_table(),
+                Ask::Eval => self.show_eval(crew),
                 Ask::Ready => say(format_args!("readyok\n")),
                 Ask::Quit => return Next::Quit(0),
             }
@@ -449,9 +506,11 @@ impl Session<'_> {
             Command::NewGame => return Ask::NewGame,
             Command::Quit => return Ask::Quit,
             Command::SetOption { name, value } => match self.options.set(name, value) {
-                Ok(Change::Resources | Change::Syzygy | Change::BookFile) => *stale = true,
+                Ok(Change::Resources | Change::Syzygy | Change::BookFile | Change::EvalFile) => {
+                    *stale = true;
+                }
                 Ok(Change::ClearHash) => return Ask::ClearHash,
-                Ok(Change::None | Change::EvalFile) => {}
+                Ok(Change::None) => {}
                 Err(error) => complain(name, value, error),
             },
             Command::Position { fen, moves } => {
@@ -471,7 +530,7 @@ impl Session<'_> {
             },
             Command::Perft(depth) => self.perft(depth),
             Command::Display => self.display(),
-            Command::Eval => self.show_eval(),
+            Command::Eval => return Ask::Eval,
             // Without a search there is nothing to stop.
             Command::Bench
             | Command::Debug(_)
@@ -578,15 +637,14 @@ impl Session<'_> {
         ));
     }
 
-    fn show_eval(&self) {
-        let Some(game) = &self.game else {
+    fn show_eval(&self, crew: &mut Crew<'_, '_>) {
+        let (Some(game), Some(worker)) = (&self.game, crew.workers.iter_mut().flatten().next())
+        else {
             return;
         };
-        let mut eval = Classic::new();
-        eval.refresh(&game.position);
         say(format_args!(
             "static evaluation {} for the side to move\n",
-            eval.evaluate(&game.position)
+            worker.judge(&game.position)
         ));
     }
 
@@ -756,6 +814,7 @@ struct Library {
     lists: Option<MemoryMap>,
     heads: Option<MemoryMap>,
     book: Option<MemoryMap>,
+    network: Option<MemoryMap>,
 }
 
 /// What was read from files.
@@ -763,6 +822,7 @@ struct Library {
 struct Shelves<'a> {
     endings: Option<Endings<'a>>,
     book: Option<Book<'a>>,
+    network: Network<'a>,
 }
 
 impl Library {
@@ -772,21 +832,38 @@ impl Library {
             lists: lazy_map(64 << 20, page, false).ok(),
             heads: lazy_map(256 << 20, page, false).ok(),
             book: None,
+            network: None,
         }
     }
 
     /// Reads what the options name.
-    fn open<'a>(&'a mut self, folders: &'a [u8], book: &[u8], page: usize) -> Shelves<'a> {
+    fn open<'a>(&'a mut self, names: &'a Names, page: usize) -> Option<Shelves<'a>> {
         let named = |path: &[u8]| !path.is_empty() && path != b"<empty>";
-        Shelves {
+        let folders = names.tables.as_bytes();
+        let (book, network) = (names.book.as_bytes(), names.network.as_bytes());
+        let mut chosen = built_in()?;
+        if named(network)
+            && let Some(other) = open_network(&mut self.network, network, page)
+        {
+            chosen = other;
+        }
+        Some(Shelves {
+            network: chosen,
             endings: named(folders)
                 .then(|| open_tables(&mut self.lists, &mut self.heads, folders))
                 .flatten(),
             book: named(book)
                 .then(|| open_book(&mut self.book, book, page))
                 .flatten(),
-        }
+        })
     }
+}
+
+/// The files that the options name.
+struct Names {
+    tables: Text<MAX_PATH>,
+    book: Text<MAX_PATH>,
+    network: Text<MAX_PATH>,
 }
 
 /// Looks for endgame tables in some folders.
@@ -822,11 +899,47 @@ fn open_tables<'a>(
     })
 }
 
-fn open_book<'a>(room: &'a mut Option<MemoryMap>, path: &[u8], page: usize) -> Option<Book<'a>> {
-    let bytes = file_bytes(path).filter(|b| *b <= LARGEST_BOOK).unwrap_or(0);
+/// Reads a whole file into fresh memory with room for one byte more, starting on a cache line.
+fn whole_file<'a>(
+    room: &'a mut Option<MemoryMap>,
+    path: &[u8],
+    largest: usize,
+    page: usize,
+) -> Option<&'a [u8]> {
+    let bytes = file_bytes(path).filter(|b| *b <= largest)?;
     *room = lazy_map(bytes + 2 * page, page, false).ok();
-    let buffer = room.as_mut()?.arena().alloc_zeroed::<u8>(bytes + 1).ok()?;
-    let Some(file) = read_file(path, buffer) else {
+    let mut arena = room.as_mut()?.arena();
+    let buffer = arena.alloc_zeroed_aligned::<u8>(bytes + 1, Align::new(64)?);
+    read_file(path, buffer.ok()?)
+}
+
+fn open_network<'a>(
+    room: &'a mut Option<MemoryMap>,
+    path: &[u8],
+    page: usize,
+) -> Option<Network<'a>> {
+    let Some(file) = whole_file(room, path, 2 * NETWORK_BYTES, page) else {
+        say(format_args!(
+            "info string cannot read the network; using the built-in one\n"
+        ));
+        return None;
+    };
+    match Network::parse(file) {
+        Ok(network) => {
+            say(format_args!("info string using another network\n"));
+            Some(network)
+        }
+        Err(why) => {
+            say(format_args!(
+                "info string {why}; using the built-in network\n"
+            ));
+            None
+        }
+    }
+}
+
+fn open_book<'a>(room: &'a mut Option<MemoryMap>, path: &[u8], page: usize) -> Option<Book<'a>> {
+    let Some(file) = whole_file(room, path, LARGEST_BOOK, page) else {
         say(format_args!("info string cannot read the opening book\n"));
         return None;
     };
@@ -877,6 +990,21 @@ struct Watch {
 }
 
 impl Watch {
+    /// The move that was pondered on has been played: from now on time counts.
+    fn ponder_hit(&mut self, shared: &Shared<'_, Screen<'_>>) {
+        if !shared.pondering.load(Ordering::Relaxed) {
+            return;
+        }
+        shared.pondering.store(false, Ordering::Relaxed);
+        self.released |= !self.infinite;
+        let (now, clock) = (shared.host.nanos(), shared.limits.clock);
+        if now >= clock.soft {
+            self.halt(shared);
+        } else if clock.hard != u64::MAX {
+            self.deadline = Some(clock.hard.saturating_add(20_000_000));
+        }
+    }
+
     fn halt(&mut self, shared: &Shared<'_, Screen<'_>>) {
         shared.stop.store(true, Ordering::Relaxed);
         self.released = true;

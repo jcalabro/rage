@@ -6,13 +6,15 @@
 #![no_main]
 
 mod bench;
+mod network;
 mod output;
+mod processor;
 mod screen;
 mod session;
 mod setup;
 mod supervisor;
 
-use carbyne_sys::ProcessArgs;
+use carbyne_sys::{ProcessArgs, write_stdout_all};
 use rage_uci::parse_int;
 
 use crate::output::say;
@@ -26,7 +28,22 @@ rage-chess bench [n]    search a fixed set of positions to depth n on one thread
 rage-chess --version    show the version
 ";
 
+const TOO_OLD: &[u8] =
+    b"info string this build of rage-chess needs a newer processor; please take another build\n";
+
 fn main(args: ProcessArgs) -> i32 {
+    // Nothing before this may be clever: it runs on processors the build is not for.
+    if processor::suffices() {
+        start(args)
+    } else {
+        match write_stdout_all(TOO_OLD) {
+            Ok(()) | Err(_) => 3,
+        }
+    }
+}
+
+#[inline(never)]
+fn start(args: ProcessArgs) -> i32 {
     match args.arg(1) {
         None => supervisor::run(args).unwrap_or_else(|| session::run(args)),
         Some(b"--worker" | b"--direct") => session::run(args),

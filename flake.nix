@@ -44,6 +44,11 @@
             packages = common ++ [ miri ];
             RAGE_SHELL = "miri";
           } // env);
+          # Emulated processors, to check that each release build knows where it can run.
+          release = pkgs.mkShellNoCC ({
+            packages = common ++ [ rust pkgs.binutils pkgs.qemu-user ];
+            RAGE_SHELL = "release";
+          } // env);
           # A C compiler, only for building reference tools such as Fathom.
           reference = pkgs.mkShell ({
             packages = common ++ [ rust ];

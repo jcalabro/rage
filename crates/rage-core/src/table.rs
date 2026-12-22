@@ -38,6 +38,22 @@ impl<K, T, const N: usize> Table<K, T, N> {
     }
 }
 
+impl<T, const N: usize> Table<usize, T, N> {
+    /// Some neighbouring entries. Nothing if the range does not fit the table.
+    #[inline]
+    pub fn range_mut(&mut self, range: core::ops::Range<usize>) -> &mut [T] {
+        self.items.get_mut(range).unwrap_or_default()
+    }
+
+    /// An entry to change, together with the one before it. There is none before the first.
+    #[inline]
+    #[must_use]
+    pub fn after_previous(&mut self, index: usize) -> Option<(&T, &mut T)> {
+        let (before, rest) = self.items.split_at_mut_checked(index & (N - 1))?;
+        Some((before.last()?, rest.first_mut()?))
+    }
+}
+
 impl<K: Key, T, const N: usize> Index<K> for Table<K, T, N> {
     type Output = T;
 

@@ -84,12 +84,7 @@ impl<'a, E: Evaluator> Worker<'a, E> {
             keys: KeyHistory::new(),
             frames: Table::new([Frame::EMPTY; 256]),
             lines: Table::new([Line::EMPTY; 256]),
-            moves: Table::new(
-                [Scored {
-                    m: Move::NONE,
-                    score: 0,
-                }; MOVE_STACK],
-            ),
+            moves: Table::new([Scored::NONE; MOVE_STACK]),
             bases: Table::new([0; 256]),
             roots: [RootMove {
                 m: Move::NONE,

@@ -59,6 +59,31 @@ pub(crate) fn piece_to(position: &Position, m: Move) -> usize {
     })
 }
 
+/// See [`Histories::quiet_rows`].
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct QuietRows<'a> {
+    quiet: &'a [i16],
+    turn: Color,
+    after: [Option<&'a [i16; PIECE_TO]>; 3],
+}
+
+impl QuietRows<'_> {
+    #[inline]
+    pub(crate) fn score(&self, position: &Position, m: Move, threats: rage_core::Bitboard) -> i32 {
+        let mut score = 0;
+        if p::use_quiet_history() != 0 {
+            score += 2 * read(self.quiet, Histories::quiet_index(self.turn, m, threats));
+        }
+        if p::use_continuation() != 0 {
+            let to = piece_to(position, m);
+            for row in self.after.into_iter().flatten() {
+                score += read(row, to);
+            }
+        }
+        score
+    }
+}
+
 impl<'a> Histories<'a> {
     /// Splits zeroed memory of at least [`HISTORY_WORDS`] words into the tables.
     #[must_use]
@@ -97,6 +122,17 @@ impl<'a> Histories<'a> {
         ((side(color) * 4 + threat) << 12) | m.squares()
     }
 
+    /// The parts of the tables that matter for the quiet moves of one position.
+    #[inline]
+    pub(crate) fn quiet_rows(&self, position: &Position, earlier: &[usize; 3]) -> QuietRows<'_> {
+        let row = |before: usize| self.continuation.as_chunks().0.get(before);
+        QuietRows {
+            quiet: self.quiet,
+            turn: position.turn(),
+            after: earlier.map(row),
+        }
+    }
+
     /// How well a quiet move has done, on its own and after the moves before it.
     #[inline]
     pub(crate) fn quiet_score(
@@ -106,17 +142,8 @@ impl<'a> Histories<'a> {
         threats: rage_core::Bitboard,
         earlier: &[usize; 3],
     ) -> i32 {
-        let mut score = 0;
-        if p::use_quiet_history() != 0 {
-            score += 2 * read(self.quiet, Self::quiet_index(position.turn(), m, threats));
-        }
-        if p::use_continuation() != 0 {
-            let to = piece_to(position, m);
-            for before in earlier {
-                score += read(self.continuation, before * PIECE_TO + to);
-            }
-        }
-        score
+        self.quiet_rows(position, earlier)
+            .score(position, m, threats)
     }
 
     #[inline]
