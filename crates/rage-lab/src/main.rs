@@ -8,8 +8,9 @@ use core::sync::atomic::AtomicU32;
 use carbyne_sys::{ProcessArgs, write_stderr_all, write_stdout_all};
 use rage_core::Text;
 use rage_lab::{
-    Book, Bounds, Factor, Limit, MAX_FACTORS, Plan, Player, Random, Referee, Setup, Verdict,
-    Watchdog, compare_speed, describe_ending, flag, number, random_ending, run, simulate,
+    Book, Bounds, Factor, Limit, MAX_FACTORS, Plan, Player, Random, Referee, Report, Setup,
+    Verdict, Watchdog, compare_speed, describe_ending, flag, number, percent_busy, random_ending,
+    run, simulate,
 };
 use rage_os::{Shelf, append_file, ignore_broken_pipes, lazy_map, load_tables, read_file};
 use rage_tb::Table;
@@ -39,9 +40,13 @@ for match and batch:
   --option Name=Value   for both engines; --new-option and --old-option for one
   --new-arg, --old-arg  an argument to start the engine with
   --seed N, --log FILE, --faults FILE, --progress SECONDS, --note TEXT
+  --busy N              play against the clock even if others use up to N percent of
+                        the machine (10)
 for speed:
   --depth N (13), --rounds N (64), --lanes N (8)
 ";
+/// More losses on time than this in 1,000 games say that something disturbed the match.
+const MOST_FAULTS: u32 = 1;
 /// Untouched memory is free, so there is room for the largest books.
 const BOOK_BYTES: usize = 512 << 20;
 
@@ -188,6 +193,10 @@ fn play(args: ProcessArgs) -> Result<i32, &'static str> {
     };
     read_factors(args, &mut plan)?;
     let pairs = number(args, b"--pairs", 50_000)?.clamp(1, 1_000_000);
+    let allowed = number(args, b"--busy", 10)? as u64;
+    if matches!(limit, Limit::Clock { .. }) && percent_busy().is_some_and(|now| now > allowed) {
+        return Err("something else is using the processors, so games on a clock would lie");
+    }
     let words = arena
         .alloc_zeroed::<AtomicU32>(pairs)
         .map_err(|_error| "not enough memory")?;
@@ -196,6 +205,7 @@ fn play(args: ProcessArgs) -> Result<i32, &'static str> {
     let count = plan.factors.iter().flatten().count();
     #[expect(clippy::cast_precision_loss, reason = "shown in whole seconds")]
     let seconds = report.nanos as f64 / 1e9;
+    let spoiled = report.faults > 1 && report.faults * 1000 > report.pairs * 2 * MOST_FAULTS;
     let mut accepted = 0;
     for k in 0..count.max(1) {
         let (Some(result), Some(verdict)) = (report.results.get(k), report.verdicts.get(k)) else {
@@ -228,15 +238,7 @@ fn play(args: ProcessArgs) -> Result<i32, &'static str> {
             say(format_args!("{line}"));
         }
         if let Some(path) = flag(args, b"--log", 0) {
-            log(
-                args,
-                path,
-                name.as_str(),
-                &report.results,
-                k,
-                *verdict,
-                seconds,
-            )?;
+            log(args, path, name.as_str(), &report, k, spoiled)?;
         }
     }
     say(format_args!(
@@ -244,6 +246,11 @@ fn play(args: ProcessArgs) -> Result<i32, &'static str> {
         report.pairs * 2,
         report.faults
     ));
+    if spoiled {
+        say(format_args!(
+            "SPOILED: too many faults, do not use these results\n"
+        ));
+    }
     Ok(if report.faults > 0 {
         3
     } else {
@@ -260,18 +267,25 @@ fn log(
     args: ProcessArgs,
     path: &[u8],
     name: &str,
-    results: &[rage_lab::Penta; MAX_FACTORS],
+    report: &Report,
     k: usize,
-    verdict: Verdict,
-    seconds: f64,
+    spoiled: bool,
 ) -> Result<(), &'static str> {
-    let result = results.get(k).ok_or("no such result")?;
+    let result = report.results.get(k).ok_or("no such result")?;
+    let mut verdict = Text::<16>::new();
+    let decided = report.verdicts.get(k).ok_or("no such result")?;
+    let wrote = if spoiled {
+        write!(verdict, "spoiled")
+    } else {
+        write!(verdict, "{decided}")
+    };
+    wrote.map_err(|_error| "a verdict is too long")?;
     let e = result.estimate();
     let text = |name: &[u8]| ascii(flag(args, name, 0).unwrap_or_default());
     let mut line = Text::<2048>::new();
     writeln!(
         line,
-        "{{\"note\":\"{}\",\"change\":\"{name}\",\"time\":\"{}\",\"nodes\":\"{}\",\"test\":\"{}\",\"nelo\":{:.2},\"margin\":{:.2},\"elo\":{:.2},\"pairs\":{},\"verdict\":\"{verdict}\",\"seconds\":{seconds:.0}}}",
+        "{{\"note\":\"{}\",\"change\":\"{name}\",\"time\":\"{}\",\"nodes\":\"{}\",\"test\":\"{}\",\"nelo\":{:.2},\"margin\":{:.2},\"elo\":{:.2},\"pairs\":{},\"verdict\":\"{}\",\"faults\":{},\"seconds\":{}}}",
         text(b"--note"),
         text(b"--time"),
         text(b"--nodes"),
@@ -280,6 +294,9 @@ fn log(
         e.nelo_margin,
         e.elo,
         result.text(),
+        verdict.as_str(),
+        report.faults,
+        report.nanos / 1_000_000_000,
     )
     .map_err(|_error| "a log line is too long")?;
     if append_file(path, line.as_bytes()) {

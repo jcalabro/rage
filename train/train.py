@@ -100,6 +100,7 @@ def main() -> int:
     schedule = torch.optim.lr_scheduler.LambdaLR(learner, pace)
     measure = torch.compile(loss_of)
     options.out.parent.mkdir(parents=True, exist_ok=True)
+    options.out.with_suffix(".net").unlink(missing_ok=True)
     log = options.out.with_suffix(".jsonl")
     log.write_text(json.dumps({k: str(v) for k, v in vars(options).items()}) + "\n")
 
@@ -138,7 +139,11 @@ def main() -> int:
                     file.write(json.dumps(line) + "\n")
                 total.zero_()
                 since = now
-                model.save(options.out.with_suffix(".net"))
+                # Only a finished network gets its real name, so that no other is tested.
+                unfinished = options.out.with_suffix(".unfinished")
+                model.save(unfinished)
+                if step == steps:
+                    unfinished.replace(options.out.with_suffix(".net"))
                 torch.save(model.state_dict(), options.out.with_suffix(".pt"))
             if step == steps:
                 break

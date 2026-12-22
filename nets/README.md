@@ -15,7 +15,7 @@ length of training matter more than anything else we tried; see below.
 | two | 677,360 games of `first`, 60 million positions | 150 million | +154 ± 31 over t80-200, +332 ± 48 over `first` |
 | three | those and 256,000 games of t80 (22 million positions) | 200 million | +24 ± 12 over `two` |
 | **four** | those and 382,000 games of `two` (31 million positions) | 260 million | +55 ± 18 over `three` |
-| **four-c** | the same recipe once `two` had played 675,000 games (55 million positions) | 350 million | +33 ± 15 over `four`. This is `rage.net` |
+| **four-c** | the same recipe once `two` had played 675,000 games (55 million positions) | 350 million | +26 ± 13 over `four`. This is `rage.net` |
 
 ## What we learned
 
@@ -28,3 +28,7 @@ length of training matter more than anything else we tried; see below.
   26 ± 20 Elo.
 - `just judge` predicts none of this reliably. It is good for finding overtraining, and games
   decide.
+- **Measure on a quiet machine, and only finished nets.** `four-c` was first measured at +33 ± 15
+  while another net was still being trained: 52 of 3,210 games were lost on time. The number above
+  is from a second match with nothing else running. The lab now refuses to start on a busy machine
+  and calls a match with too many faults spoiled.

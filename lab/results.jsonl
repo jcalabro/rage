@@ -53,5 +53,13 @@
 {"note":"with 3 to 6-man tables against without","change":"new against old","time":"","nodes":"","test":"-8,0","nelo":8.57,"margin":10.95,"elo":5.21,"pairs":[56, 447, 887, 473, 72],"verdict":"accepted","seconds":367}
 {"note":"net four against three","change":"new against old","time":"","nodes":"","test":"0,8","nelo":82.74,"margin":27.30,"elo":54.63,"pairs":[6, 54, 116, 107, 28],"verdict":"accepted","seconds":61}
 {"note":"net four-b against three","change":"new against old","time":"","nodes":"","test":"0,8","nelo":-2.57,"margin":10.38,"elo":-1.78,"pairs":[135, 493, 923, 463, 139],"verdict":"rejected","seconds":400}
-{"note":"net four-c against four","change":"new against old","time":"","nodes":"","test":"0,8","nelo":48.84,"margin":21.43,"elo":33.12,"pairs":[19, 94, 205, 146, 41],"verdict":"accepted","seconds":98}
-{"note":"net four-d against four","change":"new against old","time":"","nodes":"","test":"0,8","nelo":22.66,"margin":14.52,"elo":15.96,"pairs":[55, 242, 442, 269, 92],"verdict":"accepted","seconds":211}
+{"note":"net four-c against four (void: a net was being trained at the same time, losses on time)","change":"new against old","time":"","nodes":"","test":"0,8","nelo":48.84,"margin":21.43,"elo":33.12,"pairs":[19, 94, 205, 146, 41],"verdict":"spoiled","seconds":98}
+{"note":"net four-d against four (void: a net was being trained at the same time, losses on time; four-d was not finished yet)","change":"new against old","time":"","nodes":"","test":"0,8","nelo":22.66,"margin":14.52,"elo":15.96,"pairs":[55, 242, 442, 269, 92],"verdict":"spoiled","seconds":211}
+{"note":"ablation","change":"use_hash_cutoffs=1","time":"","nodes":"","test":"0,10","nelo":105.67,"margin":32.46,"elo":64.70,"pairs":[2, 32, 86, 83, 17],"verdict":"accepted","seconds":46}
+{"note":"ablation","change":"use_hash_move=1","time":"","nodes":"","test":"0,10","nelo":300.47,"margin":41.75,"elo":185.65,"pairs":[1, 5, 23, 71, 33],"verdict":"accepted","seconds":28}
+{"note":"ablation","change":"use_aspiration=1","time":"","nodes":"","test":"0,10","nelo":110.07,"margin":32.84,"elo":69.59,"pairs":[4, 25, 89, 76, 21],"verdict":"accepted","seconds":44}
+{"note":"ablation","change":"use_null_move=1","time":"","nodes":"","test":"0,10","nelo":44.29,"margin":22.72,"elo":28.31,"pairs":[10, 91, 195, 122, 31],"verdict":"accepted","seconds":87}
+{"note":"ablation","change":"use_reductions=1","time":"","nodes":"","test":"0,10","nelo":202.69,"margin":39.85,"elo":132.14,"pairs":[0, 12, 46, 58, 30],"verdict":"accepted","seconds":29}
+{"note":"ablation","change":"use_static_cutoff=1","time":"","nodes":"","test":"0,10","nelo":95.65,"margin":31.48,"elo":60.74,"pairs":[4, 32, 99, 77, 22],"verdict":"accepted","seconds":47}
+{"note":"net four-c against four","change":"new against old","time":"","nodes":"","test":"0,8","nelo":41.76,"margin":20.24,"elo":25.83,"pairs":[13, 110, 254, 158, 31],"verdict":"accepted","faults":0,"seconds":109}
+{"note":"net four-d against four-c","change":"new against old","time":"","nodes":"","test":"0,8","nelo":-15.08,"margin":17.33,"elo":-9.90,"pairs":[39, 207, 317, 177, 32],"verdict":"rejected","faults":0,"seconds":147}

@@ -3,7 +3,7 @@
 #![no_main]
 
 use carbyne_sys::ProcessArgs;
-use rage_lab::{Bounds, Penta, Verdict, decide};
+use rage_lab::{Bounds, Penta, Verdict, decide, percent_busy, ticks};
 use rage_testkit::{Outcome, Test, Tester, run};
 
 carbyne_sys::entry!(main);
@@ -17,7 +17,7 @@ fn main(args: ProcessArgs) -> i32 {
     run(
         args,
         "lab",
-        list![published_results, verdicts, mirror_images],
+        list![published_results, verdicts, mirror_images, busy_machines],
     )
 }
 
@@ -96,4 +96,25 @@ fn mirror_images(t: &Tester) -> Outcome {
         let (a, b) = (result.estimate(), mirrored.estimate());
         close(t, a.nelo, -b.nelo, 1e-6, "mirrored nElo")
     })
+}
+
+fn busy_machines(t: &Tester) -> Outcome {
+    let stat = b"cpu  100 20 30 800 50 1 2 3 77 0\ncpu0 1 1 1 1 1 1 1 1 1 1\n";
+    t.same(
+        &ticks(stat),
+        &Some((156, 1006)),
+        format_args!("a usual line"),
+    )?;
+    for bad in [&b""[..], b"cpu", b"cpu0 1 2 3 4", b"cpu 1 2 x 4", b"intr 5"] {
+        let got = ticks(bad);
+        t.ensure(
+            got.is_none_or(|(busy, all)| busy == 0 && all == 0),
+            format_args!("nonsense was read as {got:?}"),
+        )?;
+    }
+    let now = percent_busy();
+    t.ensure(
+        now.is_some_and(|n| n <= 100),
+        format_args!("this machine is {now:?} percent busy"),
+    )
 }
