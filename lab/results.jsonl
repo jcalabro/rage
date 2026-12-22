@@ -1,1 +1,37 @@
 {"note":"","change":"new against old","time":"","nodes":"","test":"0,10","nelo":278.44,"margin":43.24,"elo":245.67,"pairs":[5, 2, 25, 21, 71],"verdict":"accepted","seconds":27}
+{"note":"","change":"use_hash_cutoffs=1","time":"","nodes":"","test":"0,10","nelo":123.16,"margin":34.39,"elo":87.79,"pairs":[5, 27, 59, 76, 29],"verdict":"accepted","seconds":40}
+{"note":"","change":"use_probcut=1","time":"","nodes":"","test":"0,10","nelo":-12.91,"margin":18.90,"elo":-8.83,"pairs":[49, 146, 271, 155, 28],"verdict":"rejected","seconds":123}
+{"note":"ablation","change":"use_hash_move=1","time":"","nodes":"","test":"0,10","nelo":223.35,"margin":40.27,"elo":158.32,"pairs":[2, 6, 45, 48, 42],"verdict":"accepted","seconds":28}
+{"note":"ablation","change":"use_aspiration=1","time":"","nodes":"","test":"0,10","nelo":156.67,"margin":37.95,"elo":99.76,"pairs":[3, 12, 59, 66, 21],"verdict":"accepted","seconds":33}
+{"note":"ablation","change":"use_null_move=1","time":"","nodes":"","test":"0,10","nelo":-7.43,"margin":17.75,"elo":-4.96,"pairs":[43, 175, 312, 172, 34],"verdict":"rejected","seconds":141}
+{"note":"ablation","change":"use_reductions=1","time":"","nodes":"","test":"0,10","nelo":244.36,"margin":40.99,"elo":172.84,"pairs":[2, 5, 38, 50, 43],"verdict":"accepted","seconds":28}
+{"note":"ablation","change":"use_static_cutoff=1","time":"","nodes":"","test":"0,10","nelo":65.51,"margin":26.75,"elo":47.48,"pairs":[14, 55, 123, 93, 39],"verdict":"accepted","seconds":63}
+{"note":"ablation","change":"use_razoring=1","time":"","nodes":"","test":"0,10","nelo":19.15,"margin":13.97,"elo":13.61,"pairs":[61, 290, 415, 339, 83],"verdict":"accepted","seconds":226}
+{"note":"ablation","change":"use_futility=1","time":"","nodes":"","test":"0,10","nelo":17.50,"margin":12.82,"elo":12.45,"pairs":[77, 327, 532, 366, 108],"verdict":"accepted","seconds":264}
+{"note":"ablation","change":"use_move_count=1","time":"","nodes":"","test":"0,10","nelo":61.34,"margin":27.39,"elo":41.80,"pairs":[6, 63, 124, 83, 33],"verdict":"accepted","seconds":60}
+{"note":"ablation","change":"use_exchange=1","time":"","nodes":"","test":"0,10","nelo":157.76,"margin":37.95,"elo":112.78,"pairs":[1, 22, 46, 59, 33],"verdict":"accepted","seconds":34}
+{"note":"ablation","change":"use_quiescence_exchange=1","time":"","nodes":"","test":"0,10","nelo":47.09,"margin":24.73,"elo":33.10,"pairs":[15, 71, 161, 91, 41],"verdict":"accepted","seconds":75}
+{"note":"ablation","change":"use_quiescence_futility=1","time":"","nodes":"","test":"0,10","nelo":13.97,"margin":11.65,"elo":9.98,"pairs":[111, 363, 678, 427, 128],"verdict":"accepted","seconds":322}
+{"note":"ablation","change":"use_quiescence_hash=1","time":"","nodes":"","test":"0,10","nelo":-37.89,"margin":33.55,"elo":-25.34,"pairs":[16, 54, 87, 42, 7],"verdict":"rejected","seconds":43}
+{"note":"ablation","change":"use_quiet_history=1","time":"","nodes":"","test":"0,10","nelo":85.75,"margin":30.15,"elo":62.66,"pairs":[9, 41, 91, 78, 36],"verdict":"accepted","seconds":51}
+{"note":"ablation","change":"use_continuation=1","time":"","nodes":"","test":"0,10","nelo":65.27,"margin":27.35,"elo":46.79,"pairs":[12, 58, 108, 99, 33],"verdict":"accepted","seconds":61}
+{"note":"ablation","change":"use_capture_history=1","time":"","nodes":"","test":"0,10","nelo":28.91,"margin":17.38,"elo":19.93,"pairs":[34, 169, 294, 217, 54],"verdict":"accepted","seconds":147}
+{"note":"ablation","change":"use_history_pruning=1","time":"","nodes":"","test":"0,10","nelo":14.02,"margin":11.12,"elo":9.82,"pairs":[107, 415, 753, 467, 134],"verdict":"accepted","seconds":355}
+{"note":"ablation","change":"use_singular=1","time":"","nodes":"","test":"0,10","nelo":52.68,"margin":26.31,"elo":37.48,"pairs":[16, 57, 136, 91, 35],"verdict":"accepted","seconds":67}
+{"note":"ablation","change":"use_internal_reduction=1","time":"","nodes":"","test":"0,10","nelo":13.06,"margin":10.73,"elo":9.33,"pairs":[108, 485, 776, 477, 166],"verdict":"accepted","seconds":375}
+{"note":"ablation","change":"use_correction=1","time":"","nodes":"","test":"0,10","nelo":90.45,"margin":30.95,"elo":62.40,"pairs":[7, 38, 85, 86, 26],"verdict":"accepted","seconds":50}
+{"note":"ablation","change":"use_improving=1","time":"","nodes":"","test":"0,10","nelo":34.25,"margin":18.66,"elo":23.51,"pairs":[27, 146, 250, 196, 47],"verdict":"accepted","seconds":126}
+{"note":"ablation","change":"use_soft_time=1","time":"","nodes":"","test":"0,10","nelo":38.50,"margin":20.08,"elo":27.85,"pairs":[31, 113, 219, 157, 55],"verdict":"accepted","seconds":112}
+{"note":"qsearch-keeps-deeper","change":"new against old","time":"","nodes":"","test":"0,8","nelo":-25.95,"margin":22.75,"elo":-18.24,"pairs":[38, 108, 190, 87, 25],"verdict":"rejected","seconds":87}
+{"note":"ablation","change":"use_quiescence_hash=1","time":"","nodes":"","test":"0,10","nelo":-4.84,"margin":14.80,"elo":-3.44,"pairs":[73, 257, 418, 240, 71],"verdict":"rejected","seconds":203}
+{"note":"qsearch-table","change":"use_quiescence_hash=1","time":"","nodes":"","test":"0,8","nelo":11.04,"margin":8.11,"elo":7.84,"pairs":[217, 790, 1392, 863, 260],"verdict":"accepted","seconds":669}
+{"note":"qsearch-table","change":"use_quiescence_hash=2","time":"","nodes":"","test":"0,8","nelo":-12.35,"margin":18.28,"elo":-8.26,"pairs":[41, 173, 290, 158, 32],"verdict":"rejected","seconds":135}
+{"note":"null move and ProbCut settings","change":"use_probcut=0","time":"","nodes":"","test":"0,6","nelo":3.20,"margin":5.38,"elo":2.26,"pairs":[535, 1806, 3206, 1926, 527],"verdict":"undecided","seconds":1493}
+{"note":"null move and ProbCut settings","change":"null_base=5","time":"","nodes":"","test":"0,6","nelo":-8.97,"margin":12.81,"elo":-6.28,"pairs":[95, 348, 566, 319, 84],"verdict":"rejected","seconds":1493}
+{"note":"null move and ProbCut settings","change":"null_eval_divisor=130","time":"","nodes":"","test":"0,6","nelo":-10.41,"margin":12.93,"elo":-7.27,"pairs":[102, 327, 558, 327, 73],"verdict":"rejected","seconds":1493}
+{"note":"null move and ProbCut settings","change":"null_depth=2","time":"","nodes":"","test":"0,6","nelo":-12.98,"margin":16.12,"elo":-9.16,"pairs":[72, 208, 351, 217, 44],"verdict":"rejected","seconds":1493}
+{"note":"null move and ProbCut settings","change":"static_cutoff_margin=62","time":"","nodes":"","test":"0,6","nelo":-12.81,"margin":15.17,"elo":-8.96,"pairs":[71, 251, 402, 227, 57],"verdict":"rejected","seconds":1493}
+{"note":"null move and ProbCut settings","change":"reduction_base=1000","time":"","nodes":"","test":"0,6","nelo":-7.09,"margin":12.56,"elo":-4.97,"pairs":[109, 337, 588, 357, 78],"verdict":"rejected","seconds":1493}
+{"note":"null move and ProbCut settings","change":"move_count_base=4","time":"","nodes":"","test":"0,6","nelo":-9.72,"margin":13.99,"elo":-6.75,"pairs":[80, 290, 475, 274, 65],"verdict":"rejected","seconds":1493}
+{"note":"null move and ProbCut settings","change":"singular_depth=6","time":"","nodes":"","test":"0,6","nelo":-7.65,"margin":11.95,"elo":-5.35,"pairs":[108, 396, 658, 362, 100],"verdict":"rejected","seconds":1493}
+{"note":"table: old replacement rule against keeping deeper entries","change":"new against old","time":"","nodes":"","test":"0,6","nelo":-9.15,"margin":12.71,"elo":-6.42,"pairs":[111, 324, 583, 341, 76],"verdict":"rejected","seconds":273}

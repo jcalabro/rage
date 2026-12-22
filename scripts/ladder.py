@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-LAB = ROOT / "target/x86_64-unknown-linux-gnu/release/rage-lab"
+LAB = ROOT / "data/lab/bin/rage-lab"
 RESULT = re.compile(r"([+-][0-9.]+) ± ([0-9.]+) Elo, (\d+) games")
 
 

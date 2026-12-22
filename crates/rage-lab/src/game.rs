@@ -161,6 +161,15 @@ impl Referee {
             {
                 *clock -= i64::try_from(reply.nanos).unwrap_or(i64::MAX);
                 if *clock < -self.margin {
+                    // If the engine thinks it was quick, the computer kept one of us waiting.
+                    let (passed, own) = (reply.nanos / 1000, reply.millis);
+                    let left = left / 1000;
+                    match write!(
+                        record,
+                        " # {left} us left, {passed} us passed, {own} ms by the engine's clock"
+                    ) {
+                        Ok(()) | Err(_) => {}
+                    }
                     return end(Some(!us), Finish::TimeLoss, plies);
                 }
                 *clock = (*clock).max(0) + increment;

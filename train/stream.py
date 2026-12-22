@@ -11,7 +11,7 @@ import torch
 from torch import Tensor
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-TOOL = ROOT / "target/x86_64-unknown-linux-gnu/release/rage-data"
+TOOL = ROOT / "data/lab/bin/rage-data"
 ACTIVE = 32
 SAMPLE = 4 * ACTIVE + 2 + 4 + 1 + 1
 

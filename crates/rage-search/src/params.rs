@@ -102,7 +102,8 @@ params! {
     use_exchange = 1 in 0..=1;
     use_quiescence_exchange = 1 in 0..=1;
     use_quiescence_futility = 1 in 0..=1;
-    use_quiescence_hash = 1 in 0..=1;
+    /// Use the hash table in quiescence: 1 where the main search enters it, 2 everywhere.
+    use_quiescence_hash = 1 in 0..=2;
     use_quiet_history = 1 in 0..=1;
     use_continuation = 1 in 0..=1;
     use_capture_history = 1 in 0..=1;

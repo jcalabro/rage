@@ -115,6 +115,9 @@ fetch:
 # Build the lab
 lab:
     {{env}} cargo build -q --release -p rage-lab
+    mkdir -p data/lab/bin
+    # A copy, so that building goes on while matches run.
+    cp --remove-destination target/{{target}}/release/rage-lab data/lab/bin/
 
 # Keep a copy of the engine for matches: `just snapshot new`, `just snapshot old "" main`
 snapshot name features="" revision="":
@@ -122,19 +125,29 @@ snapshot name features="" revision="":
 
 # Is `new` stronger than `old`? Fast games, stops as soon as it is clear
 try new old test="0,8" *options: lab
-    target/{{target}}/release/rage-lab match --new data/lab/bin/{{new}} --old data/lab/bin/{{old}} --test {{test}} --risk 0.05,0.2 --log lab/results.jsonl --faults data/lab/faults.txt --progress 30 {{options}}
+    data/lab/bin/rage-lab match --new data/lab/bin/{{new}} --old data/lab/bin/{{old}} --test {{test}} --risk 0.05,0.2 --log lab/results.jsonl --faults data/lab/faults.txt --progress 30 {{options}}
 
 # Test several option changes in the same games: `just batch tune 0,8 use_probcut=0 razor_depth=4`
 batch engine test="0,8" *changes: lab
-    target/{{target}}/release/rage-lab batch --engine data/lab/bin/{{engine}} --test {{test}} --risk 0.05,0.2 --log lab/results.jsonl --faults data/lab/faults.txt --progress 30 $(printf -- '--try %s ' {{changes}})
+    data/lab/bin/rage-lab batch --engine data/lab/bin/{{engine}} --test {{test}} --risk 0.05,0.2 --log lab/results.jsonl --faults data/lab/faults.txt --progress 30 $(printf -- '--try %s ' {{changes}})
+
+# What is each search feature worth? The whole engine against the engine without it, one by one
+ablate engine="tune" *features: lab
+    #!/usr/bin/env bash
+    set -uo pipefail
+    names="{{features}}"
+    [ -n "$names" ] || names=$(grep -oE "^    use_[a-z_]+" crates/rage-search/src/params.rs)
+    for name in $names; do
+        data/lab/bin/rage-lab batch --engine data/lab/bin/{{engine}} --test 0,10 --risk 0.05,0.2 --pairs 6000 --log lab/results.jsonl --faults data/lab/faults.txt --note ablation --try "$name=1/0" | grep "^use_"
+    done
 
 # The same question at a slower time control, for the patches that passed
 confirm new old test="0,5" *options: lab
-    target/{{target}}/release/rage-lab match --new data/lab/bin/{{new}} --old data/lab/bin/{{old}} --time 10+0.1 --test {{test}} --log lab/results.jsonl --faults data/lab/faults.txt --progress 60 {{options}}
+    data/lab/bin/rage-lab match --new data/lab/bin/{{new}} --old data/lab/bin/{{old}} --time 10+0.1 --test {{test}} --log lab/results.jsonl --faults data/lab/faults.txt --progress 60 {{options}}
 
 # How much faster is `new` than `old`?
 speed new old *options: lab
-    target/{{target}}/release/rage-lab speed --new data/lab/bin/{{new}} --old data/lab/bin/{{old}} {{options}}
+    data/lab/bin/rage-lab speed --new data/lab/bin/{{new}} --old data/lab/bin/{{old}} {{options}}
 
 # How many nodes a move does Stockfish 19 need to be as strong as this engine?
 ladder engine *options: lab
@@ -147,22 +160,22 @@ scaling engine *options:
 # Kill engine processes at random during a match; no game may be lost by it
 chaos seconds="45": lab
     cp --remove-destination target/{{target}}/release/rage-chess data/lab/bin/rage-chaos
-    python3 scripts/chaos.py rage-chaos {{seconds}} 0.05 & target/{{target}}/release/rage-lab match --new data/lab/bin/rage-chaos --old data/lab/bin/rage-chaos --pairs 250 --faults data/lab/faults.txt; wait
+    python3 scripts/chaos.py rage-chaos {{seconds}} 0.05 & data/lab/bin/rage-lab match --new data/lab/bin/rage-chaos --old data/lab/bin/rage-chaos --pairs 250 --faults data/lab/faults.txt; wait
 
 # Play training games: `just games first 100000000 --nodes 5000 --net data/nets/x.net`
 games name positions *options:
-    {{env}} cargo build -q --release -p rage-data
+    PROGRAM=rage-data ./scripts/snapshot.sh rage-data
     mkdir -p data/games
-    nice target/{{target}}/release/rage-data generate --out data/games/{{name}} --positions {{positions}} {{options}}
+    nice data/lab/bin/rage-data generate --out data/games/{{name}} --positions {{positions}} {{options}}
 
 # Train a network: `just train second data/games/second-*.games --positions 2000`
 train name *options:
-    {{env}} cargo build -q --release -p rage-data
+    PROGRAM=rage-data ./scripts/snapshot.sh rage-data
     ./scripts/train.sh train.py {{options}} --out data/nets/{{name}}
 
 # Does the engine compute exactly what the trainer thinks it does?
 check-net net *files:
-    {{env}} cargo build -q --release -p rage-data
+    PROGRAM=rage-data ./scripts/snapshot.sh rage-data
     ./scripts/train.sh check.py {{net}} {{files}}
 
 # Fetch endgame tables, about 1 GB; `just tables --six 6` adds 6 GB of six-man tables

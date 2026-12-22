@@ -91,6 +91,9 @@ pub struct Reply {
     /// Its last score in centipawns, from its own point of view.
     pub score: Option<i32>,
     pub nodes: u64,
+    /// How long the answer took by its own account.
+    pub millis: u64,
+    /// How long we waited for it.
     pub nanos: u64,
 }
 
@@ -223,6 +226,7 @@ impl<'a> Player<'a> {
             text: Text::new(),
             score: None,
             nodes: 0,
+            millis: 0,
             nanos: 0,
         };
         let Some(child) = &self.child else {
@@ -312,6 +316,10 @@ fn read_info<'l>(mut words: impl Iterator<Item = &'l [u8]>, reply: &mut Reply) {
             b"nodes" => {
                 let value = words.next().and_then(parse_int).unwrap_or(0);
                 reply.nodes = u64::try_from(value).unwrap_or(0);
+            }
+            b"time" => {
+                let value = words.next().and_then(parse_int).unwrap_or(0);
+                reply.millis = u64::try_from(value).unwrap_or(0);
             }
             b"pv" | b"string" => return,
             _ => {}

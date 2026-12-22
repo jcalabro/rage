@@ -272,7 +272,7 @@ impl<'s, 'w, 'm, E: Evaluator, H: Host> Search<'s, 'w, 'm, E, H> {
         cut: bool,
     ) -> i32 {
         if depth <= 0 {
-            return self.quiesce::<PV>(position, alpha, beta, ply, self.stack_base(ply));
+            return self.quiesce::<PV>(position, alpha, beta, ply, self.stack_base(ply), true);
         }
         self.count_node();
         if self.halted {
@@ -463,7 +463,7 @@ impl<'s, 'w, 'm, E: Evaluator, H: Host> Search<'s, 'w, 'm, E, H> {
             && eval + p::razor_base() + p::razor_margin() * depth < alpha
         {
             let base = self.stack_base(ply);
-            let score = self.quiesce::<false>(position, alpha, alpha + 1, ply, base);
+            let score = self.quiesce::<false>(position, alpha, alpha + 1, ply, base, true);
             if score <= alpha && !is_decisive(score) {
                 return Some(score);
             }
@@ -563,7 +563,7 @@ impl<'s, 'w, 'm, E: Evaluator, H: Host> Search<'s, 'w, 'm, E, H> {
             let mut next = *position;
             self.enter(position, &mut next, m, ply);
             let mut score =
-                -self.quiesce::<false>(&next, -raised, 1 - raised, ply + 1, picker.end());
+                -self.quiesce::<false>(&next, -raised, 1 - raised, ply + 1, picker.end(), true);
             if score >= raised {
                 score = -self.node::<false>(&next, -raised, 1 - raised, depth - 4, ply + 1, !cut);
             }
@@ -942,7 +942,8 @@ impl<E: Evaluator, H: Host> Search<'_, '_, '_, E, H> {
         }
     }
 
-    /// Searches captures until the position is quiet enough to evaluate.
+    /// Searches captures until the position is quiet enough to evaluate. `entered` is set when the
+    /// main search calls this.
     fn quiesce<const PV: bool>(
         &mut self,
         position: &Position,
@@ -950,6 +951,7 @@ impl<E: Evaluator, H: Host> Search<'_, '_, '_, E, H> {
         beta: i32,
         ply: usize,
         base: usize,
+        entered: bool,
     ) -> i32 {
         self.count_node();
         if self.halted {
@@ -970,10 +972,12 @@ impl<E: Evaluator, H: Host> Search<'_, '_, '_, E, H> {
                 self.fresh_eval(position, ply)
             };
         }
-        let hit = if p::use_quiescence_hash() == 0 {
-            None
-        } else {
+        // Positions in the middle of an exchange hardly ever come up again.
+        let uses_table = p::use_quiescence_hash() > i32::from(!entered);
+        let hit = if uses_table {
             self.shared.table.probe(position.key(), ply)
+        } else {
+            None
         };
         if !PV
             && let Some(entry) = hit
@@ -1039,7 +1043,7 @@ impl<E: Evaluator, H: Host> Search<'_, '_, '_, E, H> {
             }
             let mut next = *position;
             self.enter(position, &mut next, m, ply);
-            let score = -self.quiesce::<PV>(&next, -beta, -alpha, ply + 1, picker.end());
+            let score = -self.quiesce::<PV>(&next, -beta, -alpha, ply + 1, picker.end(), false);
             self.leave();
             if self.halted {
                 return DRAW;
@@ -1060,7 +1064,7 @@ impl<E: Evaluator, H: Host> Search<'_, '_, '_, E, H> {
             }
         }
 
-        if p::use_quiescence_hash() != 0 {
+        if uses_table {
             let bound = if best >= beta {
                 Bound::Lower
             } else if PV && best > start_alpha {

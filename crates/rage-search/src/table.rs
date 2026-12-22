@@ -135,8 +135,14 @@ impl<'a> HashTable<'a> {
                 if !entry.best.is_some() {
                     entry.best = old.best;
                 }
-                let keep = entry.bound != Bound::Exact && age == 0 && entry.depth + 4 < old.depth;
-                if keep {
+                // Captures alone never tell more than a real search did. Between searches a newer
+                // bound is worth some depth.
+                let worse = if entry.depth <= 0 {
+                    old.depth > 0
+                } else {
+                    entry.bound != Bound::Exact && entry.depth + 4 < old.depth
+                };
+                if worse && age == 0 {
                     return;
                 }
                 victim = Some(pair);

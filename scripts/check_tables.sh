@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 count=$1 seed=$2
-lab=target/x86_64-unknown-linux-gnu/release/rage-lab
+lab=data/lab/bin/rage-lab
 check=target/check-endings
 ./scripts/env.sh reference cc -O2 -w -std=gnu17 -I data/fathom tools/endings.c -o "$check" -lpthread
 parts=$(nproc)
