@@ -19,7 +19,8 @@ carbyne_sys::entry!(main);
 const HELP: &str = "\
 rage-lab match  --new PATH --old PATH   play one engine against another
 rage-lab batch  --engine PATH --try Option=Value [--try ...]
-                                        test up to 16 changes in the same games
+                                        test up to 16 changes in the same games;
+                                        Option=On/Off if the default is not Off
 rage-lab speed  --new PATH --old PATH   compare the speed of the bench
 rage-lab errors                         simulate how often the sequential test is wrong
 
@@ -324,16 +325,25 @@ fn read_factors(args: ProcessArgs, plan: &mut Plan<'_>) -> Result<(), &'static s
             .iter()
             .position(|b| *b == b'=')
             .ok_or("--try needs Option=Value")?;
-        let (name, on) = change
+        let (name, values) = change
             .split_at_checked(at)
             .ok_or("--try needs Option=Value")?;
-        *slot = Some(Factor {
-            name,
-            on: on.get(1..).unwrap_or_default(),
-            off: player
+        let values = values.get(1..).unwrap_or_default();
+        let mut parts = values.splitn(2, |b| *b == b'/');
+        let on = parts.next().unwrap_or_default();
+        let off = match parts.next() {
+            Some(value) => {
+                let mut off = Text::new();
+                for byte in value {
+                    off.push(*byte);
+                }
+                off
+            }
+            None => player
                 .default_of(name)
                 .ok_or("the engine has no such option")?,
-        });
+        };
+        *slot = Some(Factor { name, on, off });
     }
     player.quit();
     if flag(args, b"--try", MAX_FACTORS).is_some() {

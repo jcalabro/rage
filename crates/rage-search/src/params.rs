@@ -8,13 +8,14 @@ use core::sync::atomic::{AtomicI32, Ordering};
 
 /// A parameter of a tuning build.
 #[cfg(feature = "tune")]
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 pub struct Param {
     pub name: &'static str,
     pub default: i32,
     pub min: i32,
     pub max: i32,
-    value: &'static AtomicI32,
+    /// Where the current value lives; use [`Param::set`] to keep it in range.
+    pub value: &'static AtomicI32,
 }
 
 #[cfg(feature = "tune")]

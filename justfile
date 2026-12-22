@@ -30,6 +30,7 @@ test-times:
 # Lint with warnings denied, for this machine
 lint:
     {{env}} cargo clippy -q --workspace --all-targets
+    {{env}} cargo clippy -q -p rage --features tune
 
 # Lint the portable crates for wasm and ARM too
 lint-cross:
@@ -108,3 +109,12 @@ confirm new old test="0,5" *options: lab
 # How much faster is `new` than `old`?
 speed new old *options: lab
     target/{{target}}/release/rage-lab speed --new data/lab/bin/{{new}} --old data/lab/bin/{{old}} {{options}}
+
+# How many nodes a move does Stockfish 19 need to be as strong as this engine?
+ladder engine *options: lab
+    {{env}} python3 scripts/ladder.py {{engine}} {{options}}
+
+# Kill engine processes at random during a match; no game may be lost by it
+chaos seconds="45": lab
+    cp --remove-destination target/{{target}}/release/rage-chess data/lab/bin/rage-chaos
+    python3 scripts/chaos.py rage-chaos {{seconds}} 0.05 & target/{{target}}/release/rage-lab match --new data/lab/bin/rage-chaos --old data/lab/bin/rage-chaos --pairs 250 --faults data/lab/faults.txt; wait
