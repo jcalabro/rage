@@ -1,0 +1,8 @@
+avoid-breaking-exported-api = false
+check-private-items = true
+cognitive-complexity-threshold = 60
+too-many-lines-threshold = 200
+too-many-arguments-threshold = 9
+excessive-nesting-threshold = 6
+warn-on-all-wildcard-imports = true
+allow-indexing-slicing-in-tests = true

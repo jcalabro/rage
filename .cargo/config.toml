@@ -1,0 +1,37 @@
+# Static, position-independent binaries with no libc and no interpreter, linked the way
+# carbyne links its own. carbyne's `_start` applies the relocations.
+[build]
+target = "x86_64-unknown-linux-gnu"
+
+[target.x86_64-unknown-linux-gnu]
+linker = "mold"
+rustflags = [
+  "-C", "linker-flavor=ld",
+  "-C", "target-feature=+crt-static",
+  "-C", "relocation-model=pie",
+  "-C", "panic=abort",
+  "-C", "link-arg=-static",
+  "-C", "link-arg=--no-dynamic-linker",
+  "-C", "link-arg=--gc-sections",
+  "-C", "link-arg=-z",
+  "-C", "link-arg=noexecstack",
+  "-C", "link-arg=-z",
+  "-C", "link-arg=max-page-size=65536",
+  "-C", "link-arg=--build-id=none",
+  "-C", "link-arg=-z",
+  "-C", "link-arg=pack-relative-relocs",
+]
+
+[target.aarch64-unknown-linux-gnu]
+linker = "mold"
+rustflags = [
+  "-C", "linker-flavor=ld",
+  "-C", "target-feature=+crt-static",
+  "-C", "relocation-model=pie",
+  "-C", "panic=abort",
+  "-C", "link-arg=-static",
+  "-C", "link-arg=--no-dynamic-linker",
+  "-C", "link-arg=--gc-sections",
+  "-C", "link-arg=-z",
+  "-C", "link-arg=noexecstack",
+]

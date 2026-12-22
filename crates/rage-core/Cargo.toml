@@ -1,0 +1,24 @@
+[package]
+name = "rage-core"
+description = "Chess rules: positions, legal moves, keys, exchanges, notation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish.workspace = true
+autotests = false
+autobenches = false
+
+[lib]
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+
+[lints]
+workspace = true

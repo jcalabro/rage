@@ -1,0 +1,31 @@
+[package]
+name = "rage-lab"
+description = "Match runner, statistics and speed comparison"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish.workspace = true
+autotests = false
+autobenches = false
+
+[lib]
+test = false
+doctest = false
+bench = false
+
+[[bin]]
+name = "rage-lab"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+carbyne-sys.workspace = true
+
+[lints]
+workspace = true

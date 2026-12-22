@@ -1,0 +1,33 @@
+[package]
+name = "rage"
+description = "The engine binary"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish.workspace = true
+autotests = false
+autobenches = false
+
+[[bin]]
+name = "rage-chess"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dev-dependencies]
+rage-testkit.workspace = true
+
+[[test]]
+name = "engine"
+harness = false
+
+[dependencies]
+carbyne-sys.workspace = true
+
+[lints]
+workspace = true
