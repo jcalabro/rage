@@ -1,0 +1,14 @@
+# Mutants listed here change nothing a test could see. Each group has its reason.
+exclude_re = [
+    # These sets never overlap: different kinds of pieces, different lines, or single bits. On
+    # disjoint sets "or" and "exclusive or" are the same.
+    "replace \\| with \\^",
+    # A king and its castling rook are never on the same file.
+    "replace > with >= in (Position::allow_castling|Position::parse_uci|Move::castled_king|Position::make|Position::san)",
+    # Any constants would do as long as keys differ, which keys_do_not_collide checks.
+    "in (mix|keys|piece_keys)",
+    # Every piece shares a slot, which is slower but still correct wherever it is used as a mask.
+    "replace <impl Key for Piece>::index",
+    # The castling pre-check only saves work; what it lets through is filtered again right after.
+    "replace & with \\| in Position::make",
+]

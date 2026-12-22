@@ -55,3 +55,11 @@ impl<K: Key, T, const N: usize> IndexMut<K> for Table<K, T, N> {
         &mut self.items[index.index() & (N - 1)]
     }
 }
+
+/// Plain numbers are masked like every other key.
+impl Key for usize {
+    #[inline]
+    fn index(self) -> usize {
+        self
+    }
+}

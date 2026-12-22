@@ -66,3 +66,7 @@ soak-rules millions="1000" seed="1":
     seq 32 | RAGE_SCALE=$scale RAGE_TIMES=1 xargs -P 32 -I{} env RAGE_SEED=$(( {{seed}} * 1000 )){} nice "$bin" agrees > target/soak-rules.log 2>&1 || true
     grep -h FAIL -A1 target/soak-rules.log && exit 1
     awk '/plies compared/ { n += $3 } END { printf "%.0f million plies compared, no difference\n", n / 1e6 }' target/soak-rules.log
+
+# Mutation testing: does any test notice when a line of this crate is broken?
+mutants crate="rage-core" jobs="12":
+    nice {{env}} cargo mutants -p {{crate}} --profile mutants -j {{jobs}} --no-shuffle --colors never -o target/mutants --timeout 60

@@ -232,9 +232,10 @@ impl Position {
             Self::promote(stage, to.ahead(back), to, sink);
         }
 
-        let takers = pawns & (enemies & answers).pawn_attacks(back);
+        let prey = enemies & answers;
+        let takers = pawns & prey.pawn_attacks(back);
         for from in takers {
-            let reach = attacks::pawn(us, from) & enemies & answers;
+            let reach = attacks::pawn(us, from) & prey;
             let reach = self.unless_pinned(king, from, reach);
             if (reach & last).is_some() {
                 for to in reach {
@@ -282,7 +283,8 @@ impl Position {
         let king = self.king(us);
         match kind {
             MoveKind::Castle => {
-                let danger = || self.attacked_by(!us, self.occupied() ^ king.bit());
+                // The king is not in check, so it shields nothing behind it from a slider.
+                let danger = || self.attacked_by(!us, self.occupied());
                 from == king
                     && self.checkers.is_empty()
                     && Wing::ALL.into_iter().any(|wing| {

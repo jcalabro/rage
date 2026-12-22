@@ -6,10 +6,12 @@
     reason = "a panic in a test is a failed test"
 )]
 
+use core::fmt::Write as _;
+
 use carbyne_sys::ProcessArgs;
 use rage_core::{
     Bitboard, Color, FenError, KeyHistory, Kind, Move, MoveKind, MoveList, MoveSink as _, Observer,
-    Piece, Position, Square, Stage, Table, attacks, perft,
+    Piece, Position, Square, Stage, Table, Text, attacks, perft,
 };
 use rage_testkit::positions::{COUNTS, TOO_MANY_QUEENS};
 use rage_testkit::reference::{RefBoard, RefMove, RefMoves, Special};
@@ -47,6 +49,11 @@ fn main(args: ProcessArgs) -> i32 {
             passing_the_turn,
             slider_attacks_match_walking,
             keys_ignore_move_order,
+            partial_keys_cover_their_pieces,
+            keys_do_not_collide,
+            history_bookkeeping,
+            small_helpers,
+            passed_pawn_fields,
         ],
     )
 }
@@ -243,8 +250,8 @@ fn agrees_with_reference_on_random_boards(t: &Tester) -> Outcome {
 }
 
 /// A Chess960 start, each side with its own back rank.
-fn random_chess960(rng: &mut Rng) -> rage_core::Text<100> {
-    let mut text = rage_core::Text::new();
+fn random_chess960(rng: &mut Rng) -> Text<100> {
+    let mut text = Text::new();
     let ranks = [back_rank(rng), back_rank(rng)];
     ranks[1]
         .iter()
@@ -279,7 +286,7 @@ fn back_rank(rng: &mut Rng) -> [u8; 8] {
 }
 
 /// Pieces thrown on the board at random; most results are illegal and skipped by the caller.
-fn random_board(rng: &mut Rng) -> rage_core::Text<100> {
+fn random_board(rng: &mut Rng) -> Text<100> {
     let mut squares = [b'.'; 64];
     let mut place = |rng: &mut Rng, piece: u8| {
         let low = if piece.eq_ignore_ascii_case(&b'p') {
@@ -298,7 +305,17 @@ fn random_board(rng: &mut Rng) -> rage_core::Text<100> {
     }
     place(rng, b'K');
     place(rng, b'k');
-    let mut text = rage_core::Text::new();
+    let end: &[u8] = if rng.next_bool() {
+        b" w - - 0 1"
+    } else {
+        b" b - - 0 1"
+    };
+    board_fen(&squares, end)
+}
+
+/// Writes a board of letters, from a1 to h8, as a FEN with the given last fields.
+fn board_fen(squares: &[u8; 64], end: &[u8]) -> Text<100> {
+    let mut text = Text::new();
     for rank in (0..8).rev() {
         let mut gap = 0;
         for file in 0..8 {
@@ -320,11 +337,6 @@ fn random_board(rng: &mut Rng) -> rage_core::Text<100> {
             text.push(b'/');
         }
     }
-    let end: &[u8] = if rng.next_bool() {
-        b" w - - 0 1"
-    } else {
-        b" b - - 0 1"
-    };
     for b in end {
         text.push(*b);
     }
@@ -461,6 +473,9 @@ fn san_examples(t: &Tester) -> Outcome {
         ("4k3/P7/8/8/8/8/8/4K3 w - - 0 1", "a7a8q", "a8=Q+"),
         ("4k3/8/8/2Pp4/8/8/8/4K3 w - d6 0 2", "c5d6", "cxd6"),
         ("8/5k2/8/8/4Q2Q/8/8/K6Q w - - 0 1", "h4e1", "Qh4e1"),
+        // Only a piece of the same kind that can reach the same square needs telling apart.
+        ("4k3/8/8/8/8/8/4B3/4K1N1 w - - 0 1", "g1f3", "Nf3"),
+        ("4k3/8/8/8/8/8/8/1N2K1N1 w - - 0 1", "g1f3", "Nf3"),
     ];
     for (fen, uci, san) in examples {
         let position = load(t, fen)?;
@@ -480,7 +495,7 @@ fn san_examples(t: &Tester) -> Outcome {
 
 fn bad_fens_are_refused(t: &Tester) -> Outcome {
     use FenError as E;
-    let cases: [(&[u8], E); 24] = [
+    let cases: [(&[u8], E); 27] = [
         (b"", E::Board),
         (b"   ", E::Board),
         (b"8/8/8/8/8/8/8 w - - 0 1", E::Board),
@@ -509,6 +524,18 @@ fn bad_fens_are_refused(t: &Tester) -> Outcome {
         (b"4k3/8/8/8/8/P7/PPPPPPPP/4K3 w - - 0 1", E::TooManyPieces),
         (b"4k3/8/8/8/8/QQ6/PPPPPPPP/4K3 w - - 0 1", E::TooManyPieces),
         (TOO_MANY_QUEENS.as_bytes(), E::TooManyPieces),
+        (
+            b"4k3/8/8/8/8/NNNBBB2/1PPPPPPP/4K3 w - - 0 1",
+            E::TooManyPieces,
+        ),
+        (
+            b"4k3/8/8/8/8/RRRBBB2/1PPPPPPP/4K3 w - - 0 1",
+            E::TooManyPieces,
+        ),
+        (
+            b"4k3/8/8/8/8/RRRQQ3/1PPPPPPP/4K3 w - - 0 1",
+            E::TooManyPieces,
+        ),
         (b"4k3/8/8/8/8/8/8/4K3", E::SideToMove),
         (b"4k3/8/8/8/8/8/8/4K3 x - - 0 1", E::SideToMove),
         (b"4k3/8/8/8/8/8/8/4RK2 w - - 0 1", E::KingCanBeTaken),
@@ -554,6 +581,18 @@ fn odd_fens_are_understood(t: &Tester) -> Outcome {
         (
             "4k3/8/8/8/8/8/8/R3K2R w HA - 0 1",
             "4k3/8/8/8/8/8/8/R3K2R w KQ - 0 1",
+        ),
+        (
+            "4k3/8/8/8/8/8/8/4K1RR w G - 0 1",
+            "4k3/8/8/8/8/8/8/4K1RR w G - 0 1",
+        ),
+        (
+            "4k3/8/8/8/7R/8/8/4K1R1 w K - 0 1",
+            "4k3/8/8/8/7R/8/8/4K1R1 w K - 0 1",
+        ),
+        (
+            "1r2k3/8/8/r7/8/8/8/4K3 b q - 0 1",
+            "1r2k3/8/8/r7/8/8/8/4K3 b q - 0 1",
         ),
         (
             "4k3/8/8/8/8/8/8/RR2K3 w B - 0 1",
@@ -731,6 +770,10 @@ fn dead_positions(t: &Tester) -> Outcome {
         ("4kb2/8/8/8/8/8/8/4KB2 w - - 0 1", false),
         ("4kn2/8/8/8/8/8/8/4KB2 w - - 0 1", false),
         ("4k3/8/8/8/8/8/8/3NKN2 w - - 0 1", false),
+        ("2b1k3/8/8/8/8/8/8/2B1K1B1 w - - 0 1", false),
+        ("4kb2/8/8/8/8/8/8/B1B1K3 w - - 0 1", true),
+        ("2b1k3/8/8/8/8/8/8/1B2KB2 w - - 0 1", true),
+        ("4k1b1/8/8/8/8/8/8/3BKN2 w - - 0 1", false),
         ("4k3/8/8/8/8/8/P7/4K3 w - - 0 1", false),
         ("4k3/8/8/8/8/8/8/4KR2 w - - 0 1", false),
         ("4k3/8/8/8/8/8/8/4KQ2 w - - 0 1", false),
@@ -832,5 +875,256 @@ fn keys_ignore_move_order(t: &Tester) -> Outcome {
             p.pawn_key() == Position::start().pawn_key() && p.key() != Position::start().key()
         }),
         format_args!("a knight move must not touch the pawn key"),
+    )
+}
+
+fn partial_keys_cover_their_pieces(t: &Tester) -> Outcome {
+    visit(t, 60, 60, |_, position, legal| {
+        for m in legal.as_slice() {
+            let next = position.play(*m);
+            // A partial key changes exactly when a piece it covers moves, appears or vanishes.
+            let changed = |of: &dyn Fn(&Position) -> Bitboard| of(position) != of(&next);
+            let pawns = |p: &Position, c| p.pieces(c, Kind::Pawn);
+            let pawn = changed(&|p| pawns(p, Color::White)) || changed(&|p| pawns(p, Color::Black));
+            t.same(
+                &(position.pawn_key() != next.pawn_key()),
+                &pawn,
+                format_args!("{}: pawn key after {m:?}", position.fen()),
+            )?;
+            let minor = [Kind::Knight, Kind::Bishop, Kind::King]
+                .iter()
+                .any(|k| Color::ALL.iter().any(|c| changed(&|p| p.pieces(*c, *k))));
+            t.same(
+                &(position.minor_key() != next.minor_key()),
+                &minor,
+                format_args!("{}: minor key after {m:?}", position.fen()),
+            )?;
+            for color in Color::ALL {
+                let pieces = Kind::ALL[1..]
+                    .iter()
+                    .any(|k| changed(&|p| p.pieces(color, *k)));
+                t.same(
+                    &(position.piece_key(color) != next.piece_key(color)),
+                    &pieces,
+                    format_args!("{}: {color:?} key after {m:?}", position.fen()),
+                )?;
+                let bare = Kind::ALL[1..5]
+                    .iter()
+                    .all(|k| next.pieces(color, *k).is_empty());
+                t.same(
+                    &next.has_pieces(color),
+                    &!bare,
+                    format_args!("{}: has_pieces", next.fen()),
+                )?;
+            }
+        }
+        Ok(())
+    })
+}
+
+fn keys_do_not_collide(t: &Tester) -> Outcome {
+    // Every single difference between two positions must show in the key.
+    let mut keys = [0_u64; 1024];
+    let mut count = 0;
+    let mut add = |fen: &str| -> Outcome {
+        if let Ok(position) = Position::from_fen(fen.as_bytes()) {
+            keys[count] = position.key();
+            count += 1;
+        }
+        Ok(())
+    };
+    for piece in *b"PNBRQpnbrq" {
+        for file in 0..8_u8 {
+            for rank in 1..7_usize {
+                let mut squares = [b'.'; 64];
+                squares[7] = b'K';
+                squares[56] = b'k';
+                squares[rank * 8 + usize::from(file)] = piece;
+                add(board_fen(&squares, b" w - - 0 1").as_str())?;
+            }
+        }
+    }
+    let rights = [
+        "-", "K", "Q", "k", "q", "KQ", "Kk", "Kq", "Qk", "Qq", "kq", "KQk", "KQq", "Kkq", "Qkq",
+        "KQkq",
+    ];
+    for right in rights {
+        for side in ["w", "b"] {
+            let mut text = Text::<100>::new();
+            let wrote = write!(text, "r3k2r/8/8/8/8/8/8/R3K2R {side} {right} - 0 1");
+            t.ensure(wrote.is_ok(), format_args!("too long"))?;
+            add(text.as_str())?;
+        }
+    }
+    for file in *b"bcdefgh" {
+        let mut text = Text::<100>::new();
+        let wrote = write!(
+            text,
+            "4k3/8/8/PpPpPpPp/8/8/8/4K3 w - {}6 0 1",
+            char::from(file)
+        );
+        t.ensure(wrote.is_ok(), format_args!("too long"))?;
+        add(text.as_str())?;
+    }
+    let used = &mut keys[..count];
+    used.sort_unstable();
+    t.ensure(
+        count > 400,
+        format_args!("only {count} positions were usable"),
+    )?;
+    let repeated = used
+        .iter()
+        .zip(used.iter().skip(1))
+        .filter(|(a, b)| a == b)
+        .count();
+    // Files c, e and g hold White's own pawns, so those three are the same position: two repeats.
+    t.same(&repeated, &2, format_args!("equal keys"))
+}
+
+fn history_bookkeeping(t: &Tester) -> Outcome {
+    let start = Position::start();
+    let mut history = KeyHistory::new();
+    t.ensure(
+        history.is_empty() && history.is_empty(),
+        format_args!("new history"),
+    )?;
+    history.push(&start);
+    history.push(&start);
+    t.ensure(
+        !history.is_empty() && history.len() == 2,
+        format_args!("two pushed"),
+    )?;
+    history.pop();
+    t.same(&history.len(), &1, format_args!("one popped"))?;
+    history.clear();
+    t.ensure(history.is_empty(), format_args!("cleared"))?;
+    history.pop();
+    t.ensure(history.is_empty(), format_args!("popping nothing"))?;
+    for _ in 0..2048 {
+        history.push(&start);
+    }
+    t.same(&history.len(), &2048, format_args!("full"))?;
+    history.push(&start);
+    t.same(
+        &history.len(),
+        &1025,
+        format_args!("the older half is dropped"),
+    )?;
+    // What is kept is the newer half: positions from just before the overflow are still known.
+    let other = load(t, "4k3/8/8/8/8/8/8/4K3 w - - 0 1")?;
+    let mut history = KeyHistory::new();
+    for _ in 0..2046 {
+        history.push(&other);
+    }
+    let twice = [
+        b"g1f3", b"g8f6", b"f3g1", b"f6g8", b"b1c3", b"b8c6", b"c3b1", b"c6b8",
+    ];
+    let position = follow(start, &twice, &mut history);
+    t.same(
+        &history.occurrences(&position),
+        &2,
+        format_args!("across the overflow"),
+    )?;
+    // Both kings take three moves to come back, so the cycle is six plies long.
+    let mut history = KeyHistory::new();
+    let triangle = [b"e1d1", b"e8d8", b"d1d2", b"d8d7", b"d2e1", b"d7e8"];
+    let position = follow(other, &triangle, &mut history);
+    t.same(
+        &position.key(),
+        &other.key(),
+        format_args!("the cycle closes"),
+    )?;
+    t.ensure(
+        history.repeats(&position, 7),
+        format_args!("six plies back"),
+    )?;
+    // One earlier occurrence counts only if it is below the root.
+    let mut history = KeyHistory::new();
+    let once = [b"g1f3", b"g8f6", b"f3g1", b"f6g8"];
+    let position = follow(start, &once, &mut history);
+    t.ensure(
+        !history.repeats(&position, 4),
+        format_args!("the root itself, once"),
+    )?;
+    t.ensure(
+        history.repeats(&position, 5),
+        format_args!("below the root"),
+    )
+}
+
+/// Plays moves, remembering every position left behind. Illegal moves are skipped, which the
+/// checks that follow notice.
+fn follow(mut position: Position, moves: &[&[u8; 4]], history: &mut KeyHistory) -> Position {
+    for text in moves {
+        if let Some(m) = position.parse_uci(*text) {
+            history.push(&position);
+            position = position.play(m);
+        }
+    }
+    position
+}
+
+fn small_helpers(t: &Tester) -> Outcome {
+    let m = Move::normal(Square::at(4, 1), Square::at(4, 3));
+    t.ensure(
+        m.is_some() && !Move::NONE.is_some(),
+        format_args!("is_some"),
+    )?;
+    t.same(&Move::from_bits(m.bits()), &m, format_args!("bits"))?;
+    t.same(&m.squares(), &(12 * 64 + 28), format_args!("squares"))?;
+    t.same(
+        &Square::at(1, 2).flip_file(),
+        &Square::at(6, 2),
+        format_args!("flip_file"),
+    )?;
+    t.same(
+        &Square::at(1, 2).flip_rank(),
+        &Square::at(1, 5),
+        format_args!("flip_rank"),
+    )?;
+    let mut text = Text::<4>::new();
+    t.ensure(
+        write!(text, "abc").is_ok() && text.as_str() == "abc",
+        format_args!("text"),
+    )?;
+    t.ensure(
+        write!(text, "de").is_err() && text.as_str() == "abc",
+        format_args!("overflow"),
+    )?;
+    text.clear();
+    t.same(&text.as_str(), &"", format_args!("cleared text"))?;
+    let numbers: Table<usize, u8, 8> = Table::new([0, 1, 2, 3, 4, 5, 6, 7]);
+    t.ensure(
+        (0..8).all(|n| usize::from(numbers[n]) == n),
+        format_args!("plain numbers as keys"),
+    )?;
+    let castles = load(t, "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1")?;
+    let Some(m) = castles.parse_uci(b"O-O") else {
+        return t.fail(format_args!("castling"));
+    };
+    t.ensure(
+        castles.exchange_gains(m, 0) && !castles.exchange_gains(m, 1),
+        format_args!("castling neither gains nor loses"),
+    )?;
+    t.ensure(
+        castles.castling().any(Color::White) && !castles.play(m).castling().any(Color::White),
+        format_args!("castling uses up the rights"),
+    )
+}
+
+fn passed_pawn_fields(t: &Tester) -> Outcome {
+    // The field names a square, but no pawn can have just passed it.
+    for fen in [
+        "4k3/8/8/2P5/8/8/8/4K3 w - d6 0 1",
+        "4k3/8/3n4/2Pp4/8/8/8/4K3 w - d6 0 1",
+        "4k3/3n4/8/2Pp4/8/8/8/4K3 w - d6 0 1",
+    ] {
+        t.same(&load(t, fen)?.en_passant(), &None, format_args!("{fen}"))?;
+    }
+    let real = load(t, "4k3/8/8/2Pp4/8/8/8/4K3 w - d6 0 1")?;
+    t.same(
+        &real.en_passant(),
+        &Some(Square::at(3, 5)),
+        format_args!("a real one"),
     )
 }
