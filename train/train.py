@@ -25,6 +25,30 @@ def loss_of(model: Network, batch: Batch, trust: float) -> Tensor:
     return (expected - target).square().mean()
 
 
+class Unseen:
+    """Positions of games that are not trained on, to tell learning from memorising."""
+
+    def __init__(self, files: list[pathlib.Path], batch: int) -> None:
+        with Stream(files, batch, 1, readers=1, pool=1_500_000) as stream:
+            self.batches = [batch for _, batch in zip(range(64), stream, strict=False)]
+
+    @torch.no_grad()
+    def losses(self, model: Network) -> dict[str, float]:
+        """How well the network predicts the search's score, and how the game ends.
+
+        Networks trained on different mixtures can only be compared by the second.
+        """
+        return {
+            name: round(
+                torch.stack([loss_of(model, b, trust) for b in self.batches])
+                .mean()
+                .item(),
+                6,
+            )
+            for name, trust in (("unseen_scores", 1.0), ("unseen_results", 0.0))
+        }
+
+
 def main() -> int:
     """Train, print progress, and save the network."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -46,7 +70,14 @@ def main() -> int:
     parser.add_argument(
         "--start", type=pathlib.Path, help="continue from these weights (.pt)"
     )
+    parser.add_argument(
+        "--unseen",
+        type=pathlib.Path,
+        nargs="*",
+        help="files that are only for checking",
+    )
     options = parser.parse_args()
+    files = [f for f in options.files if f not in (options.unseen or [])]
 
     torch.manual_seed(options.seed)
     torch.set_float32_matmul_precision("high")
@@ -78,9 +109,8 @@ def main() -> int:
         time.monotonic(),
     )
     report = max(1, min(2000, steps // 10))
-    with Stream(
-        options.files, options.batch, options.seed, readers=options.readers
-    ) as stream:
+    unseen = Unseen(options.unseen, options.batch) if options.unseen else None
+    with Stream(files, options.batch, options.seed, readers=options.readers) as stream:
         for step, batch in enumerate(stream, 1):
             loss = measure(model, batch, options.trust)
             learner.zero_grad(set_to_none=True)
@@ -101,6 +131,8 @@ def main() -> int:
                     ),
                     "seconds": round(now - begun),
                 }
+                if unseen:
+                    line |= unseen.losses(model)
                 print(json.dumps(line), flush=True)
                 with log.open("a") as file:
                     file.write(json.dumps(line) + "\n")

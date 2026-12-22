@@ -35,3 +35,17 @@
 {"note":"null move and ProbCut settings","change":"move_count_base=4","time":"","nodes":"","test":"0,6","nelo":-9.72,"margin":13.99,"elo":-6.75,"pairs":[80, 290, 475, 274, 65],"verdict":"rejected","seconds":1493}
 {"note":"null move and ProbCut settings","change":"singular_depth=6","time":"","nodes":"","test":"0,6","nelo":-7.65,"margin":11.95,"elo":-5.35,"pairs":[108, 396, 658, 362, 100],"verdict":"rejected","seconds":1493}
 {"note":"table: old replacement rule against keeping deeper entries","change":"new against old","time":"","nodes":"","test":"0,6","nelo":-9.15,"margin":12.71,"elo":-6.42,"pairs":[111, 324, 583, 341, 76],"verdict":"rejected","seconds":273}
+{"note":"768 neurons against 512, same games","change":"new against old","time":"","nodes":"","test":"0,8","nelo":-106.96,"margin":41.60,"elo":-87.35,"pairs":[33, 29, 50, 15, 7],"verdict":"rejected","seconds":27}
+{"note":"net t60 against first","change":"new against old","time":"","nodes":"","test":"0,8","nelo":218.54,"margin":36.30,"elo":164.21,"pairs":[4, 8, 50, 57, 57],"verdict":"accepted","seconds":34}
+{"note":"net t20 against first","change":"new against old","time":"","nodes":"","test":"0,8","nelo":89.68,"margin":27.30,"elo":72.53,"pairs":[19, 42, 103, 86, 61],"verdict":"accepted","seconds":58}
+{"note":"net t80 against t60","change":"new against old","time":"","nodes":"","test":"0,8","nelo":31.56,"margin":16.76,"elo":22.99,"pairs":[47, 172, 307, 223, 76],"verdict":"accepted","seconds":163}
+{"note":"net t100 against t60","change":"new against old","time":"","nodes":"","test":"0,8","nelo":-107.93,"margin":38.68,"elo":-81.01,"pairs":[27, 49, 53, 20, 6],"verdict":"rejected","seconds":33}
+{"note":"net t40 against t60","change":"new against old","time":"","nodes":"","test":"0,8","nelo":-96.41,"margin":35.50,"elo":-69.84,"pairs":[30, 50, 72, 27, 5],"verdict":"rejected","seconds":38}
+{"note":"net t80-200 against t80","change":"new against old","time":"","nodes":"","test":"0,8","nelo":18.53,"margin":12.29,"elo":13.13,"pairs":[86, 335, 615, 375, 124],"verdict":"accepted","seconds":299}
+{"note":"net t90 against t80","change":"new against old","time":"","nodes":"","test":"0,8","nelo":-33.88,"margin":24.02,"elo":-24.67,"pairs":[42, 98, 158, 83, 21],"verdict":"rejected","seconds":80}
+{"note":"net mix against t80-200","change":"new against old","time":"","nodes":"","test":"0,8","nelo":218.33,"margin":37.04,"elo":148.17,"pairs":[0, 12, 53, 60, 44],"verdict":"accepted","seconds":35}
+{"note":"net two against t80-200","change":"new against old","time":"","nodes":"","test":"0,8","nelo":216.18,"margin":37.71,"elo":154.35,"pairs":[1, 15, 38, 65, 44],"verdict":"accepted","seconds":34}
+{"note":"net two against first","change":"new against old","time":"","nodes":"","test":"0,8","nelo":517.83,"margin":42.23,"elo":331.99,"pairs":[0, 2, 10, 41, 77],"verdict":"accepted","seconds":24}
+{"note":"net mix against two","change":"new against old","time":"","nodes":"","test":"0,8","nelo":-39.06,"margin":30.51,"elo":-25.86,"pairs":[19, 64, 110, 47, 9],"verdict":"rejected","seconds":49}
+{"note":"net three against two","change":"new against old","time":"","nodes":"","test":"0,8","nelo":34.35,"margin":18.05,"elo":23.70,"pairs":[34, 140, 287, 197, 54],"verdict":"accepted","seconds":136}
+{"note":"net only3 against two","change":"new against old","time":"","nodes":"","test":"0,8","nelo":-145.40,"margin":43.77,"elo":-98.76,"pairs":[20, 43, 44, 12, 2],"verdict":"rejected","seconds":26}

@@ -103,6 +103,10 @@ soak-sessions minutes="1" seed="1":
     seq 32 | xargs -P 32 -I{} bash -c 'n=0; while [ $(date +%s) -lt $end ]; do n=$((n + 1)); RAGE_SEED=$(( {{seed}} * 1000000 + {} * 10000 + n )) RAGE_SCALE=20 nice "$bin" survives_random || exit 255; done' > target/soak-sessions.log 2>&1 || { grep -h -A2 FAIL target/soak-sessions.log; exit 1; }
     awk '/ passed/ { n += 160 } END { printf "%d sessions of 40 commands, no fault\n", n }' target/soak-sessions.log
 
+# Search for hours on all threads with a large hash table
+soak-search engine hours="24" *options:
+    {{env}} python3 scripts/soak_search.py data/lab/bin/{{engine}} --hours {{hours}} {{options}}
+
 # Mutation testing: does any test notice when a line of this crate is broken? A mutant that hangs
 # (exit code 3) was noticed too.
 mutants crate="rage-core" jobs="12":
@@ -141,6 +145,10 @@ ablate engine="tune" *features: lab
         data/lab/bin/rage-lab batch --engine data/lab/bin/{{engine}} --test 0,10 --risk 0.05,0.2 --pairs 6000 --log lab/results.jsonl --faults data/lab/faults.txt --note ablation --try "$name=1/0" | grep "^use_"
     done
 
+# Are fast games a good guide? The same features at 10+0.1, next to the results of `just ablate`
+compare-times *options: lab
+    {{env}} python3 scripts/compare_times.py {{options}}
+
 # The same question at a slower time control, for the patches that passed
 confirm new old test="0,5" *options: lab
     data/lab/bin/rage-lab match --new data/lab/bin/{{new}} --old data/lab/bin/{{old}} --time 10+0.1 --test {{test}} --log lab/results.jsonl --faults data/lab/faults.txt --progress 60 {{options}}
@@ -148,6 +156,11 @@ confirm new old test="0,5" *options: lab
 # How much faster is `new` than `old`?
 speed new old *options: lab
     data/lab/bin/rage-lab speed --new data/lab/bin/{{new}} --old data/lab/bin/{{old}} {{options}}
+
+# Where does the time of a search go? Needs microscope
+phases cpu="x86-64-avx512":
+    CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="$({{env}} python3 scripts/rustflags.py {{cpu}})" {{env}} cargo build -q --profile profiling --bin rage-chess --target-dir target/{{cpu}}
+    python3 scripts/phases.py target/{{cpu}}/{{target}}/profiling/rage-chess
 
 # How many nodes a move does Stockfish 19 need to be as strong as this engine?
 ladder engine *options: lab
@@ -177,6 +190,14 @@ train name *options:
 check-net net *files:
     PROGRAM=rage-data ./scripts/snapshot.sh rage-data
     ./scripts/train.sh check.py {{net}} {{files}}
+
+# How well do networks predict games they have not seen? `just judge "a.net b.net" games...`
+judge nets *games:
+    ./scripts/train.sh judge.py {{nets}} --games {{games}}
+
+# Play one network against another in the engine as it is now
+try-net new old *options: lab
+    ./scripts/try_net.sh {{new}} {{old}} {{options}}
 
 # Fetch endgame tables, about 1 GB; `just tables --six 6` adds 6 GB of six-man tables
 tables *options:
