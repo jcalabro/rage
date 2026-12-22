@@ -3,7 +3,7 @@
 #![no_main]
 
 use carbyne_sys::ProcessArgs;
-use rage_lab::{Bounds, Penta, Verdict, decide, percent_busy, ticks};
+use rage_lab::{Bounds, Penta, Verdict, decide, percent_busy, ticks, waited};
 use rage_testkit::{Outcome, Test, Tester, run};
 
 carbyne_sys::entry!(main);
@@ -111,6 +111,22 @@ fn busy_machines(t: &Tester) -> Outcome {
             got.is_none_or(|(busy, all)| busy == 0 && all == 0),
             format_args!("nonsense was read as {got:?}"),
         )?;
+    }
+    let pressure =
+        b"some avg10=0.00 avg60=0.04 avg300=1.13 total=14477253193\nfull avg10=0.00 total=7\n";
+    t.same(
+        &waited(pressure),
+        &Some(14_477_253_193),
+        format_args!("pressure"),
+    )?;
+    for bad in [
+        &b""[..],
+        b"some",
+        b"some total=",
+        b"some total=x",
+        b"full total=5",
+    ] {
+        t.same(&waited(bad), &None, format_args!("nonsense"))?;
     }
     let now = percent_busy();
     t.ensure(

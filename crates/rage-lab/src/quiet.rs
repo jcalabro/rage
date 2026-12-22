@@ -35,3 +35,18 @@ pub fn percent_busy() -> Option<u64> {
     let all = all.checked_sub(all_before).filter(|n| *n > 0)?;
     Some(busy.saturating_sub(busy_before).saturating_mul(100) / all)
 }
+
+/// Microseconds during which somebody waited for a processor, since the start of the machine.
+/// Reads the text of `/proc/pressure/cpu`.
+#[must_use]
+pub fn waited(pressure: &[u8]) -> Option<u64> {
+    let line = str::from_utf8(pressure).ok()?.lines().next()?;
+    let total = line.strip_prefix("some ")?.split("total=").nth(1)?;
+    total.trim_end().parse().ok()
+}
+
+/// The same for this machine now. Nothing if the system does not tell.
+#[must_use]
+pub fn waited_so_far() -> Option<u64> {
+    waited(read_file(b"/proc/pressure/cpu", &mut [0; 512])?)
+}

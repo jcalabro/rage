@@ -55,9 +55,13 @@ impl Clock {
             },
         );
         let soft = share + increment * i64::from(p::time_increment()) / 1000;
+        // Other programs can take the processor away for a few hundredths of a second. With a
+        // reserve that costs nothing; without one it loses the game.
+        let reserve = overhead.max(0).saturating_mul(2);
+        let spare = left.saturating_sub(reserve).max(left / 4);
         let most = match moves_to_go {
             Some(1) => left * 9 / 10,
-            _ => left * i64::from(p::time_most()) / 1000,
+            _ => spare * i64::from(p::time_most()) / 1000,
         };
         let hard = (soft * i64::from(p::time_hard()) / 1000).min(most);
         Self {

@@ -19,7 +19,7 @@ pub use book::Book;
 pub use endings::{describe_ending, random_ending};
 pub use game::{Ending, Finish, Limit, Referee, over};
 pub use player::{Player, Reply, Setup, Watchdog};
-pub use quiet::{percent_busy, ticks};
+pub use quiet::{percent_busy, ticks, waited, waited_so_far};
 pub use random::Random;
 pub use run::{Factor, MAX_FACTORS, Plan, Report, run};
 pub use simulate::{Behaviour, simulate};

@@ -12,6 +12,7 @@ use rage_os::{Signal, append_file, lazy_stack};
 use crate::book::Book;
 use crate::game::{Ending, Referee};
 use crate::player::{Player, Setup, Watchdog};
+use crate::quiet::waited_so_far;
 use crate::random::Random;
 use crate::stats::{Bounds, Penta, Verdict, decide};
 
@@ -50,6 +51,9 @@ pub struct Plan<'a> {
     pub faults: Option<&'a [u8]>,
     /// Seconds between progress reports; zero for none.
     pub progress: u64,
+    /// Play a pair again if somebody waited for a processor for more than this many percent of
+    /// its time, because then others were using the machine. A hundred or more never does.
+    pub disturbed: u64,
 }
 
 /// What came out of a match.
@@ -59,6 +63,9 @@ pub struct Report {
     pub verdicts: [Verdict; MAX_FACTORS],
     pub pairs: u32,
     pub faults: u32,
+    /// Pairs that were played again because of others, and faults that happened in them.
+    pub replayed: u32,
+    pub excused: u32,
     pub nanos: u64,
 }
 
@@ -71,6 +78,8 @@ struct Board<'a> {
     next: AtomicUsize,
     stop: AtomicBool,
     faults: AtomicU32,
+    replayed: AtomicU32,
+    excused: AtomicU32,
     /// Factors that are still open, and those that are settled and on for both sides.
     open: AtomicU32,
     kept: AtomicU32,
@@ -88,6 +97,8 @@ pub fn run(args: ProcessArgs, plan: &Plan<'_>, pairs: &[AtomicU32]) -> Option<Re
         next: AtomicUsize::new(0),
         stop: AtomicBool::new(false),
         faults: AtomicU32::new(0),
+        replayed: AtomicU32::new(0),
+        excused: AtomicU32::new(0),
         open: AtomicU32::new((1 << count.max(1)) - 1),
         kept: AtomicU32::new(0),
         signal: Signal::new(),
@@ -104,6 +115,8 @@ pub fn run(args: ProcessArgs, plan: &Plan<'_>, pairs: &[AtomicU32]) -> Option<Re
         verdicts: [Verdict::Undecided; MAX_FACTORS],
         pairs: 0,
         faults: 0,
+        replayed: 0,
+        excused: 0,
         nanos: 0,
     };
     scope(|s| {
@@ -147,6 +160,8 @@ pub fn run(args: ProcessArgs, plan: &Plan<'_>, pairs: &[AtomicU32]) -> Option<Re
         }
     });
     report.faults = board.faults.load(Ordering::Relaxed);
+    report.replayed = board.replayed.load(Ordering::Relaxed);
+    report.excused = board.excused.load(Ordering::Relaxed);
     Some(report)
 }
 
@@ -213,8 +228,13 @@ fn play_pairs(args: ProcessArgs, board: &Board<'_>, watchdogs: &[Watchdog; 2]) {
     let mut new = Player::new(args, &plan.new, first);
     let mut old = Player::new(args, &plan.old, second);
     let mut record = Text::new();
+    let clock = OsClockSource::from_args(args);
+    let mut again = None;
     while !board.stop.load(Ordering::Relaxed) {
-        let pair = board.next.fetch_add(1, Ordering::Relaxed);
+        let pair = again
+            .take()
+            .unwrap_or_else(|| board.next.fetch_add(1, Ordering::Relaxed));
+        let before = Look::now(clock, plan.disturbed);
         let (Some(word), Some((start, fen))) =
             (board.pairs.get(pair), plan.book.opening(pair, plan.seed))
         else {
@@ -223,7 +243,7 @@ fn play_pairs(args: ProcessArgs, board: &Board<'_>, watchdogs: &[Watchdog; 2]) {
         let open = board.open.load(Ordering::Relaxed);
         let kept = board.kept.load(Ordering::Relaxed);
         let signs = board.signs(pair);
-        let mut half_points = 0;
+        let (mut half_points, mut faults) = (0, 0);
         for color in Color::ALL {
             if !(new.prepare() && old.prepare()) {
                 say(format_args!("an engine does not start\n"));
@@ -243,7 +263,7 @@ fn play_pairs(args: ProcessArgs, board: &Board<'_>, watchdogs: &[Watchdog; 2]) {
             };
             let ending = plan.referee.play(fen, &start, players, &mut record);
             if ending.finish.is_fault() {
-                let _ = board.faults.fetch_add(1, Ordering::Relaxed);
+                faults += 1;
                 describe(plan, ending, color, record.as_str());
             }
             half_points += match ending.winner {
@@ -252,11 +272,48 @@ fn play_pairs(args: ProcessArgs, board: &Board<'_>, watchdogs: &[Watchdog; 2]) {
                 Some(_) => 0,
             };
         }
+        // Whether a pair counts depends only on the machine, never on who won.
+        if before.is_some_and(|look| look.disturbed(clock, plan.disturbed)) {
+            let _ = board.replayed.fetch_add(1, Ordering::Relaxed);
+            let _ = board.excused.fetch_add(faults, Ordering::Relaxed);
+            again = Some(pair);
+            continue;
+        }
+        let _ = board.faults.fetch_add(faults, Ordering::Relaxed);
         word.store((open << 8) | (half_points + 1), Ordering::Release);
         board.signal.raise();
     }
     new.quit();
     old.quit();
+}
+
+/// How long somebody has waited for a processor up to a moment.
+#[derive(Debug, Clone, Copy)]
+struct Look {
+    waited: u64,
+    nanos: u64,
+}
+
+impl Look {
+    /// Nothing if nobody wants to know, or the system does not tell.
+    fn now(clock: OsClockSource, limit: u64) -> Option<Self> {
+        if limit >= 100 {
+            return None;
+        }
+        Some(Self {
+            waited: waited_so_far()?,
+            nanos: clock.monotonic_nanos().ok()?,
+        })
+    }
+
+    /// Whether the share of time since then was larger than so many percent.
+    fn disturbed(self, clock: OsClockSource, percent: u64) -> bool {
+        Self::now(clock, percent).is_some_and(|now| {
+            let waited = now.waited.saturating_sub(self.waited).saturating_mul(1000);
+            let passed = now.nanos.saturating_sub(self.nanos);
+            waited.saturating_mul(100) > passed.saturating_mul(percent)
+        })
+    }
 }
 
 fn give(player: &Player<'_>, factor: &Factor<'_>, on: bool) {

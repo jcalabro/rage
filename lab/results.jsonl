@@ -63,3 +63,9 @@
 {"note":"ablation","change":"use_static_cutoff=1","time":"","nodes":"","test":"0,10","nelo":95.65,"margin":31.48,"elo":60.74,"pairs":[4, 32, 99, 77, 22],"verdict":"accepted","seconds":47}
 {"note":"net four-c against four","change":"new against old","time":"","nodes":"","test":"0,8","nelo":41.76,"margin":20.24,"elo":25.83,"pairs":[13, 110, 254, 158, 31],"verdict":"accepted","faults":0,"seconds":109}
 {"note":"net four-d against four-c","change":"new against old","time":"","nodes":"","test":"0,8","nelo":-15.08,"margin":17.33,"elo":-9.90,"pairs":[39, 207, 317, 177, 32],"verdict":"rejected","faults":0,"seconds":147}
+{"note":"ablation","change":"use_razoring=1","time":"","nodes":"","test":"0,10","nelo":2.99,"margin":7.15,"elo":1.87,"pairs":[155, 1107, 1998, 1096, 185],"verdict":"rejected","faults":0,"seconds":847}
+{"note":"ablation","change":"use_futility=1","time":"","nodes":"","test":"0,10","nelo":-8.97,"margin":17.96,"elo":-5.56,"pairs":[32, 168, 334, 161, 24],"verdict":"rejected","faults":0,"seconds":138}
+{"note":"ablation","change":"use_move_count=1","time":"","nodes":"","test":"0,10","nelo":28.57,"margin":17.27,"elo":18.13,"pairs":[24, 162, 342, 207, 42],"verdict":"spoiled","faults":2,"seconds":147}
+{"note":"ablation","change":"use_exchange=1","time":"","nodes":"","test":"0,10","nelo":226.73,"margin":40.41,"elo":150.69,"pairs":[0, 12, 35, 62, 33],"verdict":"accepted","faults":0,"seconds":29}
+{"note":"keep a reserve on the clock","change":"new against old","time":"","nodes":"","test":"-8,0","nelo":-6.60,"margin":12.43,"elo":-4.05,"pairs":[59, 359, 687, 348, 47],"verdict":"spoiled","faults":6,"seconds":284}
+{"note":"keep a reserve on the clock","change":"new against old","time":"","nodes":"","test":"-8,0","nelo":5.84,"margin":10.05,"elo":3.48,"pairs":[64, 525, 1084, 545, 77],"verdict":"accepted","faults":0,"replayed":145,"seconds":464}

@@ -185,7 +185,7 @@ games name positions *options:
     mkdir -p data/games
     nice data/lab/bin/rage-data generate --out data/games/{{name}} --positions {{positions}} {{options}}
 
-# Train a network: `just train second data/games/second-*.games --positions 2000`
+# Train a network: `just train second data/games/second-*.games --positions 200`
 train name *options:
     PROGRAM=rage-data ./scripts/snapshot.sh rage-data
     ./scripts/train.sh train.py {{options}} --out data/nets/{{name}}

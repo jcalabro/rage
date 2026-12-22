@@ -22,6 +22,8 @@ def results() -> tuple[dict[str, dict], dict[str, dict]]:
     fast, slow = {}, {}
     for line in LOG.read_text().splitlines():
         row = json.loads(line)
+        if row["verdict"] == "spoiled":
+            continue
         name, _, on = row["change"].partition("=")
         if name.startswith("use_") and on == "1":
             if row["note"] == NOTE:

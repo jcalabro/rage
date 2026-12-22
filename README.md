@@ -46,7 +46,7 @@ A new network is three commands, and needs a graphics card for the second one:
 
 ```sh
 ./scripts/env.sh default just games third 100000000 --net nets/rage.net
-./scripts/env.sh default just train third data/games/third-*.games --positions 1000
+./scripts/env.sh default just train third data/games/third-*.games --positions 200
 RAGE_NET=$PWD/data/nets/third.net ./scripts/env.sh default just snapshot third
 ```
 

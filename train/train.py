@@ -56,14 +56,19 @@ def main() -> int:
     parser.add_argument(
         "--out", type=pathlib.Path, required=True, help="path without ending"
     )
-    parser.add_argument("--positions", type=float, default=1000, help="in millions")
+    parser.add_argument(
+        "--positions",
+        type=float,
+        default=200,
+        help="in millions; 1.5 to 3 times the data worked, 9 times learned games by heart",
+    )
     parser.add_argument("--batch", type=int, default=16384)
     parser.add_argument(
         "--rate", type=float, default=1e-3, help="learning rate at the start"
     )
     parser.add_argument("--final-rate", type=float, default=3e-6)
     parser.add_argument(
-        "--trust", type=float, default=0.7, help="weight of the search's score"
+        "--trust", type=float, default=0.8, help="weight of the search's score"
     )
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--readers", type=int, default=4)

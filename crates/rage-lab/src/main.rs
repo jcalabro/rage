@@ -12,7 +12,7 @@ use rage_lab::{
     Verdict, Watchdog, compare_speed, describe_ending, flag, number, percent_busy, random_ending,
     run, simulate,
 };
-use rage_os::{Shelf, append_file, ignore_broken_pipes, lazy_map, load_tables, read_file};
+use rage_os::{Shelf, append_file, ignore_broken_pipes, lazy_map, load_tables, pause, read_file};
 use rage_tb::Table;
 use rage_uci::parse_int;
 
@@ -40,8 +40,10 @@ for match and batch:
   --option Name=Value   for both engines; --new-option and --old-option for one
   --new-arg, --old-arg  an argument to start the engine with
   --seed N, --log FILE, --faults FILE, --progress SECONDS, --note TEXT
-  --busy N              play against the clock even if others use up to N percent of
-                        the machine (10)
+  --busy N              games on a clock wait until others use at most N percent of
+                        the machine (10), but no longer than --patience SECONDS (1800)
+  --disturbed N         play a pair again if somebody waited for a processor for more
+                        than N percent of its time (20); use 100 with many slots
 for speed:
   --depth N (13), --rounds N (64), --lanes N (8)
 ";
@@ -65,9 +67,20 @@ fn main(args: ProcessArgs) -> i32 {
             if args.arg(1).is_none_or(|a| a == b"--help") {
                 say(format_args!("{HELP}"));
             }
-            say(format_args!("{why}\n"));
+            complain(format_args!("{why}\n"));
             2
         }
+    }
+}
+
+/// Says it where filters for results do not swallow it.
+fn complain(what: core::fmt::Arguments<'_>) {
+    let mut text = Text::<256>::new();
+    match text
+        .write_fmt(what)
+        .map(|()| write_stderr_all(text.as_bytes()))
+    {
+        Ok(_) | Err(_) => {}
     }
 }
 
@@ -165,6 +178,7 @@ fn play(args: ProcessArgs) -> Result<i32, &'static str> {
             increment: (increment * 1e9) as i64,
         }
     };
+    let on_clock = matches!(limit, Limit::Clock { .. });
     let (alpha, beta) = two(flag(args, b"--risk", 0).unwrap_or(b"0.05,0.05"), b',')?;
     let bounds = match flag(args, b"--test", 0) {
         None => None,
@@ -190,12 +204,17 @@ fn play(args: ProcessArgs) -> Result<i32, &'static str> {
         slots: number(args, b"--slots", 30)?,
         faults: flag(args, b"--faults", 0),
         progress: number(args, b"--progress", 0)? as u64,
+        disturbed: if on_clock {
+            number(args, b"--disturbed", 20)? as u64
+        } else {
+            100
+        },
     };
     read_factors(args, &mut plan)?;
     let pairs = number(args, b"--pairs", 50_000)?.clamp(1, 1_000_000);
     let allowed = number(args, b"--busy", 10)? as u64;
-    if matches!(limit, Limit::Clock { .. }) && percent_busy().is_some_and(|now| now > allowed) {
-        return Err("something else is using the processors, so games on a clock would lie");
+    if on_clock {
+        await_quiet(allowed, number(args, b"--patience", 1800)?)?;
     }
     let words = arena
         .alloc_zeroed::<AtomicU32>(pairs)
@@ -246,6 +265,12 @@ fn play(args: ProcessArgs) -> Result<i32, &'static str> {
         report.pairs * 2,
         report.faults
     ));
+    if report.replayed > 0 {
+        say(format_args!(
+            "{} pairs played again because others used the processors, {} faults in them\n",
+            report.replayed, report.excused
+        ));
+    }
     if spoiled {
         say(format_args!(
             "SPOILED: too many faults, do not use these results\n"
@@ -260,6 +285,22 @@ fn play(args: ProcessArgs) -> Result<i32, &'static str> {
 
 fn ascii(text: &[u8]) -> &str {
     str::from_utf8(text).unwrap_or("?")
+}
+
+/// Games on a clock measure the machine if others use it too.
+fn await_quiet(percent: u64, patience: usize) -> Result<(), &'static str> {
+    for second in 0..=patience {
+        if percent_busy().is_none_or(|now| now <= percent) {
+            return Ok(());
+        }
+        if second == 0 {
+            complain(format_args!(
+                "waiting, because something else is using the processors\n"
+            ));
+        }
+        pause(600_000_000);
+    }
+    Err("something else is using the processors, so games on a clock would lie")
 }
 
 /// Appends one line of JSON for each result.
@@ -285,7 +326,7 @@ fn log(
     let mut line = Text::<2048>::new();
     writeln!(
         line,
-        "{{\"note\":\"{}\",\"change\":\"{name}\",\"time\":\"{}\",\"nodes\":\"{}\",\"test\":\"{}\",\"nelo\":{:.2},\"margin\":{:.2},\"elo\":{:.2},\"pairs\":{},\"verdict\":\"{}\",\"faults\":{},\"seconds\":{}}}",
+        "{{\"note\":\"{}\",\"change\":\"{name}\",\"time\":\"{}\",\"nodes\":\"{}\",\"test\":\"{}\",\"nelo\":{:.2},\"margin\":{:.2},\"elo\":{:.2},\"pairs\":{},\"verdict\":\"{}\",\"faults\":{},\"replayed\":{},\"seconds\":{}}}",
         text(b"--note"),
         text(b"--time"),
         text(b"--nodes"),
@@ -296,6 +337,7 @@ fn log(
         result.text(),
         verdict.as_str(),
         report.faults,
+        report.replayed,
         report.nanos / 1_000_000_000,
     )
     .map_err(|_error| "a log line is too long")?;
