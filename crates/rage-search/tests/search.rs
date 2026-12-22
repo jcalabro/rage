@@ -14,9 +14,10 @@ use carbyne_alloc::{MapConfig, MemoryMap};
 use carbyne_sys::ProcessArgs;
 use carbyne_sys::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use rage_core::{Color, KeyHistory, Move, MoveList, Observer as _, Position};
+use rage_nnue::MoveDelta;
 use rage_search::{
     Answer, CLUSTER_WORDS, Classic, Clock, Evaluator as _, HISTORY_WORDS, HashTable, Histories,
-    Host, Limits, MoveDelta, Outcome as Found, Report, Root, Shared, Tally, Worker, is_decisive,
+    Host, Limits, Outcome as Found, Report, Root, Shared, Tally, Worker, is_decisive,
     mate_distance, restrict,
 };
 use rage_testkit::{Failed, Outcome, Rng, Test, Tester, run};

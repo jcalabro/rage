@@ -1,32 +1,7 @@
-use rage_core::{Observer, Piece, Position, Square};
+use rage_core::Position;
+use rage_nnue::{MoveDelta, Neural};
 
-/// The pieces a move lifted and put down, in order. Castling lifts and puts two.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct MoveDelta {
-    pub lifted: [Option<(Piece, Square)>; 2],
-    pub put: [Option<(Piece, Square)>; 2],
-}
-
-const fn record(slots: &mut [Option<(Piece, Square)>; 2], change: (Piece, Square)) {
-    let [first, second] = slots;
-    if first.is_none() {
-        *first = Some(change);
-    } else {
-        *second = Some(change);
-    }
-}
-
-impl Observer for MoveDelta {
-    #[inline]
-    fn put(&mut self, piece: Piece, square: Square) {
-        record(&mut self.put, (piece, square));
-    }
-
-    #[inline]
-    fn lift(&mut self, piece: Piece, square: Square) {
-        record(&mut self.lifted, (piece, square));
-    }
-}
+use crate::score::MAX_EVAL;
 
 /// Judges positions. The search tells it about every move it plays and takes back, so that it
 /// can keep state up to date instead of starting over.
@@ -42,4 +17,25 @@ pub trait Evaluator {
 
     /// The value of the position reached, for the side to move.
     fn evaluate(&mut self, position: &Position) -> i32;
+}
+
+impl Evaluator for Neural<'_> {
+    fn refresh(&mut self, position: &Position) {
+        self.refresh(position);
+    }
+
+    #[inline]
+    fn push(&mut self, _: &Position, delta: &MoveDelta, after: &Position) {
+        self.push(delta, after);
+    }
+
+    #[inline]
+    fn pop(&mut self) {
+        self.pop();
+    }
+
+    #[inline]
+    fn evaluate(&mut self, position: &Position) -> i32 {
+        self.evaluate(position).clamp(-MAX_EVAL, MAX_EVAL)
+    }
 }

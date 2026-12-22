@@ -2,6 +2,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod arguments;
 mod book;
 mod game;
 mod player;
@@ -11,8 +12,9 @@ mod simulate;
 mod speed;
 mod stats;
 
+pub use arguments::{flag, number};
 pub use book::Book;
-pub use game::{Ending, Finish, Limit, Referee};
+pub use game::{Ending, Finish, Limit, Referee, over};
 pub use player::{Player, Reply, Setup, Watchdog};
 pub use random::Random;
 pub use run::{Factor, MAX_FACTORS, Plan, Report, run};

@@ -103,6 +103,12 @@ impl<'a, E: Evaluator> Worker<'a, E> {
         }
     }
 
+    /// The value of a position without any search.
+    pub fn judge(&mut self, position: &Position) -> i32 {
+        self.eval.refresh(position);
+        self.eval.evaluate(position)
+    }
+
     /// Forgets everything, for a new game.
     pub fn clear(&mut self) {
         self.histories.clear();

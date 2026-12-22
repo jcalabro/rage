@@ -233,6 +233,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "rage-data"
+version = "0.1.0"
+dependencies = [
+ "carbyne-alloc",
+ "carbyne-runtime",
+ "carbyne-sys",
+ "rage-core",
+ "rage-lab",
+ "rage-nnue",
+ "rage-os",
+ "rage-search",
+ "rage-testkit",
+ "rage-uci",
+]
+
+[[package]]
 name = "rage-explore"
 version = "0.1.0"
 dependencies = [
@@ -261,6 +277,11 @@ dependencies = [
 [[package]]
 name = "rage-nnue"
 version = "0.1.0"
+dependencies = [
+ "carbyne-sys",
+ "rage-core",
+ "rage-testkit",
+]
 
 [[package]]
 name = "rage-os"
@@ -278,12 +299,9 @@ dependencies = [
  "carbyne-alloc",
  "carbyne-sys",
  "rage-core",
+ "rage-nnue",
  "rage-testkit",
 ]
-
-[[package]]
-name = "rage-simd"
-version = "0.1.0"
 
 [[package]]
 name = "rage-tb"

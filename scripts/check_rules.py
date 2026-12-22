@@ -11,14 +11,24 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 # Crates each crate may use in shipped code. Order runs from the bottom of the stack up.
 ALLOWED: dict[str, set[str]] = {
     "rage-core": set(),
-    "rage-simd": set(),
-    "rage-nnue": {"rage-core", "rage-simd"},
+    "rage-nnue": {"rage-core"},
     "rage-tb": {"rage-core"},
     "rage-search": {"rage-core", "rage-nnue", "rage-tb", "carbyne-sys"},
     "rage-uci": {"rage-core"},
     "rage-explore": set(),
     "rage-os": {"carbyne-alloc", "carbyne-runtime", "carbyne-sys"},
     "rage-testkit": {"carbyne-alloc", "carbyne-prop", "carbyne-runtime", "carbyne-sys"},
+    "rage-data": {
+        "rage-os",
+        "rage-core",
+        "rage-lab",
+        "rage-search",
+        "rage-nnue",
+        "rage-uci",
+        "carbyne-alloc",
+        "carbyne-runtime",
+        "carbyne-sys",
+    },
     "rage-lab": {
         "rage-os",
         "rage-core",
@@ -38,13 +48,12 @@ ALLOWED: dict[str, set[str]] = {
         "rage-nnue",
         "rage-uci",
         "rage-tb",
-        "rage-simd",
         "carbyne-alloc",
         "carbyne-runtime",
         "carbyne-sys",
     },
 }
-UNSAFE_OK = {"rage-simd"}
+UNSAFE_OK: set[str] = set()
 CARBYNE = "git+https://github.com/jcalabro/carbyne?rev="
 
 

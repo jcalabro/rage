@@ -34,20 +34,20 @@ lint:
 
 # Lint the portable crates for wasm and ARM too
 lint-cross:
-    {{env}} cargo clippy -q --target wasm32-unknown-unknown --target aarch64-unknown-linux-gnu -p rage-core -p rage-simd -p rage-nnue -p rage-tb -p rage-search -p rage-uci
+    {{env}} cargo clippy -q --target wasm32-unknown-unknown --target aarch64-unknown-linux-gnu -p rage-core -p rage-nnue -p rage-search -p rage-uci
 
 fmt:
     {{env}} cargo fmt --all
-    {{env}} ruff format -q scripts
+    {{env}} ruff format -q scripts train
 
 fmt-check:
     {{env}} cargo fmt --all --check
-    {{env}} ruff format -q --check scripts
+    {{env}} ruff format -q --check scripts train
 
 # Architecture rules: dependency direction, no unsafe, no foreign crates, script lints
 rules:
     {{env}} python3 scripts/check_rules.py
-    {{env}} ruff check -q scripts
+    {{env}} ruff check -q scripts train
 
 # The play build, as fast as we can make it
 build:
@@ -118,3 +118,19 @@ ladder engine *options: lab
 chaos seconds="45": lab
     cp --remove-destination target/{{target}}/release/rage-chess data/lab/bin/rage-chaos
     python3 scripts/chaos.py rage-chaos {{seconds}} 0.05 & target/{{target}}/release/rage-lab match --new data/lab/bin/rage-chaos --old data/lab/bin/rage-chaos --pairs 250 --faults data/lab/faults.txt; wait
+
+# Play training games: `just games first 100000000 --nodes 5000 --net data/nets/x.net`
+games name positions *options:
+    {{env}} cargo build -q --release -p rage-data
+    mkdir -p data/games
+    nice target/{{target}}/release/rage-data generate --out data/games/{{name}} --positions {{positions}} {{options}}
+
+# Train a network: `just train second data/games/second-*.games --positions 2000`
+train name *options:
+    {{env}} cargo build -q --release -p rage-data
+    ./scripts/train.sh train.py {{options}} --out data/nets/{{name}}
+
+# Does the engine compute exactly what the trainer thinks it does?
+check-net net *files:
+    {{env}} cargo build -q --release -p rage-data
+    ./scripts/train.sh check.py {{net}} {{files}}

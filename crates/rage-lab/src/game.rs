@@ -180,7 +180,8 @@ impl Referee {
 }
 
 /// Whether the rules end the game here, and for whom.
-fn over(position: &Position, keys: &KeyHistory) -> Option<(Option<Color>, Finish)> {
+#[must_use]
+pub fn over(position: &Position, keys: &KeyHistory) -> Option<(Option<Color>, Finish)> {
     if MoveList::legal(position).is_empty() {
         return Some(if position.in_check() {
             (Some(!position.turn()), Finish::Mate)

@@ -38,6 +38,15 @@ pub fn read_file<'a>(path: &[u8], buffer: &'a mut [u8]) -> Option<&'a [u8]> {
     result.then(|| buffer.get(..len).unwrap_or_default())
 }
 
+/// The size of a file.
+#[must_use]
+pub fn file_bytes(path: &[u8]) -> Option<usize> {
+    let file = open(path, OpenFlags::READ)?;
+    let size = fs::fstat(file).ok().map(|s| s.size);
+    close(file);
+    usize::try_from(size?).ok()
+}
+
 /// Adds text to the end of a file, creating it if needed. Returns whether all of it was written.
 #[must_use]
 pub fn append_file(path: &[u8], mut text: &[u8]) -> bool {

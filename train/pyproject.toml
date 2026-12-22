@@ -1,0 +1,9 @@
+[project]
+name = "rage-train"
+version = "0.1.0"
+description = "Trains the networks of the rage chess engine"
+requires-python = "==3.13.*"
+dependencies = ["numpy", "torch"]
+
+[tool.uv]
+package = false

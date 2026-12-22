@@ -1,7 +1,9 @@
 use carbyne_sys::sync::atomic::Ordering;
 use rage_core::{Bitboard, Move, MoveList, Position, Table};
 
-use crate::evaluator::{Evaluator, MoveDelta};
+use rage_nnue::MoveDelta;
+
+use crate::evaluator::Evaluator;
 use crate::histories::{LIMIT, piece_to};
 use crate::params as p;
 use crate::picker::{Picker, QuietContext};

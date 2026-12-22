@@ -7,6 +7,7 @@
 
 pub mod attacks;
 mod bitboard;
+mod checksum;
 mod fen;
 mod history;
 mod movegen;
@@ -21,6 +22,7 @@ mod types;
 mod zobrist;
 
 pub use bitboard::Bitboard;
+pub use checksum::checksum;
 pub use fen::{FenError, START_FEN};
 pub use history::KeyHistory;
 pub use movegen::{Counter, MoveList, MoveSink, Stage};

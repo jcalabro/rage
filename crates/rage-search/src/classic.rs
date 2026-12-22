@@ -1,6 +1,8 @@
 use rage_core::{Color, Kind, Piece, Position, Square, Table};
 
-use crate::evaluator::{Evaluator, MoveDelta};
+use rage_nnue::MoveDelta;
+
+use crate::evaluator::Evaluator;
 use crate::score::{MAX_EVAL, MAX_PLY};
 
 /// A pair of scores: one for the middlegame, one for the endgame.

@@ -18,7 +18,7 @@ mod table;
 mod think;
 
 pub use classic::Classic;
-pub use evaluator::{Evaluator, MoveDelta};
+pub use evaluator::Evaluator;
 pub use histories::{HISTORY_WORDS, Histories};
 pub use limits::{Clock, Limits};
 pub use score::{DRAW, INFINITE, MATE, MAX_EVAL, MAX_PLY, NO_SCORE, is_decisive, mate_distance};

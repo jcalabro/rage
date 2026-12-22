@@ -9,7 +9,7 @@ use carbyne_sys::{ProcessArgs, write_stdout_all};
 use rage_core::Text;
 use rage_lab::{
     Book, Bounds, Factor, Limit, MAX_FACTORS, Plan, Player, Referee, Setup, Verdict, Watchdog,
-    compare_speed, run, simulate,
+    compare_speed, flag, number, run, simulate,
 };
 use rage_os::{append_file, ignore_broken_pipes, lazy_map, read_file};
 use rage_uci::parse_int;
@@ -70,28 +70,6 @@ fn say(what: core::fmt::Arguments<'_>) {
     {
         Ok(_) | Err(_) => {}
     }
-}
-
-/// The value after the `nth` occurrence of a flag.
-fn flag(args: ProcessArgs, name: &[u8], nth: usize) -> Option<&'static [u8]> {
-    let mut left = nth;
-    for at in 2..args.argc() {
-        if args.arg(at) == Some(name) {
-            if left == 0 {
-                return args.arg(at + 1);
-            }
-            left -= 1;
-        }
-    }
-    None
-}
-
-fn number(args: ProcessArgs, name: &[u8], default: usize) -> Result<usize, &'static str> {
-    flag(args, name, 0).map_or(Ok(default), |text| {
-        parse_int(text)
-            .and_then(|n| usize::try_from(n).ok())
-            .ok_or("a number is malformed")
-    })
 }
 
 fn decimal(text: &[u8]) -> Result<f64, &'static str> {

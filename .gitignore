@@ -25,3 +25,5 @@ rustc-ice-*.txt
 
 # Downloaded opponents, books, tablebases and training output
 /data/
+/train/.venv/
+__pycache__/
