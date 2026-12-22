@@ -230,7 +230,7 @@ impl Ears<'_> {
     ) {
         let clock = shared.limits.clock;
         if !shared.pondering.load(Ordering::Relaxed) && clock.hard != u64::MAX {
-            watch.deadline = Some(clock.hard.saturating_add(clock.hard / 8 + 20_000_000));
+            watch.deadline = Some(clock.latest);
         }
         self.recall(shared, watch);
         loop {
@@ -703,6 +703,18 @@ impl Session<'_> {
             keys: &game.keys,
             moves: kept.as_ref().map_or(&job.moves, |(moves, _)| moves),
         };
+        // Something to play in case the search threads do not even get to start.
+        let known = crew.table.probe(game.position.key(), 0);
+        let known = known.map_or(Move::NONE, |entry| entry.best);
+        let first = root.moves.as_slice().first().copied();
+        let known = first.map(|m| {
+            if root.moves.as_slice().contains(&known) {
+                known
+            } else {
+                m
+            }
+        });
+        answer.publish(known.unwrap_or(Move::NONE), Move::NONE);
         let mut watch = Watch {
             released: !(job.infinite || job.ponder),
             infinite: job.infinite,
@@ -1001,7 +1013,7 @@ impl Watch {
         if now >= clock.soft {
             self.halt(shared);
         } else if clock.hard != u64::MAX {
-            self.deadline = Some(clock.hard.saturating_add(20_000_000));
+            self.deadline = Some(clock.latest);
         }
     }
 

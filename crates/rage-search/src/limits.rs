@@ -9,6 +9,9 @@ pub struct Clock {
     pub soft: u64,
     /// Stop here no matter what.
     pub hard: u64,
+    /// If the search has not stopped by now, somebody else has to answer for it: any later and
+    /// the game is lost.
+    pub latest: u64,
     /// Whether `soft` may be stretched and shrunk.
     pub flexible: bool,
 }
@@ -18,6 +21,7 @@ impl Clock {
     pub const UNLIMITED: Self = Self {
         soft: u64::MAX,
         hard: u64::MAX,
+        latest: u64::MAX,
         flexible: false,
     };
 
@@ -28,6 +32,7 @@ impl Clock {
         Self {
             soft: nanos,
             hard: nanos,
+            latest: latest(millis, overhead, nanos),
             flexible: false,
         }
     }
@@ -58,8 +63,24 @@ impl Clock {
         Self {
             soft: to_nanos(soft.min(most)),
             hard: to_nanos(hard),
+            latest: latest(remaining, overhead, to_nanos(hard)),
             flexible: true,
         }
+    }
+}
+
+/// Some of the overhead goes into sending the move, so half of it has to be left. A search that
+/// is a little late gets a chance to end by itself.
+const fn latest(remaining: i64, overhead: i64, hard: u64) -> u64 {
+    let end = to_nanos(remaining.saturating_sub(overhead / 2));
+    let usual = hard.saturating_add(hard / 8 + 20 * NANOS_PER_MILLI);
+    let soonest = hard.saturating_add(NANOS_PER_MILLI);
+    if end < soonest {
+        soonest
+    } else if end < usual {
+        end
+    } else {
+        usual
     }
 }
 

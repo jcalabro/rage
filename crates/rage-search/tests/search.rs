@@ -642,6 +642,12 @@ fn clocks_are_sane(t: &Tester) -> Outcome {
         t.ensure(
             clock.hard <= left / 10 * 9 + MILLI,
             format_args!("{time}+{increment}, {to_go:?} to go: {clock:?} uses too much"),
+        )?;
+        // Whoever watches the search steps in while there is still time to send a move.
+        let safe = time.saturating_sub(5).max(0).unsigned_abs() * MILLI;
+        t.ensure(
+            clock.latest > clock.hard && clock.latest <= safe.max(clock.hard + MILLI),
+            format_args!("{time}+{increment}, {to_go:?} to go: {clock:?} is rescued too late"),
         )
     })
 }

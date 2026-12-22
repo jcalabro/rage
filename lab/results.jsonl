@@ -49,3 +49,5 @@
 {"note":"net mix against two","change":"new against old","time":"","nodes":"","test":"0,8","nelo":-39.06,"margin":30.51,"elo":-25.86,"pairs":[19, 64, 110, 47, 9],"verdict":"rejected","seconds":49}
 {"note":"net three against two","change":"new against old","time":"","nodes":"","test":"0,8","nelo":34.35,"margin":18.05,"elo":23.70,"pairs":[34, 140, 287, 197, 54],"verdict":"accepted","seconds":136}
 {"note":"net only3 against two","change":"new against old","time":"","nodes":"","test":"0,8","nelo":-145.40,"margin":43.77,"elo":-98.76,"pairs":[20, 43, 44, 12, 2],"verdict":"rejected","seconds":26}
+{"note":"768 neurons against 512, recipe of net three","change":"new against old","time":"","nodes":"","test":"0,8","nelo":-11.07,"margin":16.84,"elo":-7.43,"pairs":[40, 222, 334, 177, 45],"verdict":"rejected","seconds":157}
+{"note":"with 3 to 6-man tables against without","change":"new against old","time":"","nodes":"","test":"-8,0","nelo":8.57,"margin":10.95,"elo":5.21,"pairs":[56, 447, 887, 473, 72],"verdict":"accepted","seconds":367}
