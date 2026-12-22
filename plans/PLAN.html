@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>rage foundations plan</title>
+<meta name="claude:search" content="Engineering plan for the foundations of a clean-room Rust chess engine: decisions to make, measurements taken on the development machine, architecture, crash-safety, testing, strength-testing lab, training groundwork and a phased roadmap with exit gates. A long technical document with a section sidebar, tables and bar charts.">
+<style>
+:root{color-scheme:light;--bg:#f8fafc;--elev:#fff;--card:#fff;--code:#f1f5f9;--line:#cbd5e1;--line2:#e2e8f0;--ink:#0f172a;--mute:#475569;--dim:#64748b;--accent:#0969da;--soft:rgba(9,105,218,.09);--ok:#1a7f37;--okbg:rgba(26,127,55,.11);--next:#9a6700;--nextbg:rgba(154,103,0,.12);--warn:#cf222e;--warnbg:rgba(207,34,46,.08);--bar:#257de0;--bar2:#f47230}
+@media(prefers-color-scheme:dark){:root:where(:not([data-theme=light])){color-scheme:dark;--bg:#0d1117;--elev:#151b23;--card:#161d27;--code:#0b0f14;--line:#2a3441;--line2:#1f2733;--ink:#e6edf3;--mute:#a3abb5;--dim:#848d97;--accent:#58a6ff;--soft:rgba(88,166,255,.12);--ok:#3fb950;--okbg:rgba(63,185,80,.14);--next:#d29922;--nextbg:rgba(210,153,34,.15);--warn:#f85149;--warnbg:rgba(248,81,73,.12);--bar:#338ced;--bar2:#e76624}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0d1117;--elev:#151b23;--card:#161d27;--code:#0b0f14;--line:#2a3441;--line2:#1f2733;--ink:#e6edf3;--mute:#a3abb5;--dim:#848d97;--accent:#58a6ff;--soft:rgba(88,166,255,.12);--ok:#3fb950;--okbg:rgba(63,185,80,.14);--next:#d29922;--nextbg:rgba(210,153,34,.15);--warn:#f85149;--warnbg:rgba(248,81,73,.12);--bar:#338ced;--bar2:#e76624}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:20px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;overflow-x:clip}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+code,pre{font-family:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;font-size:.88em}
+code{background:var(--code);border:1px solid var(--line2);padding:.1em .35em;border-radius:4px;overflow-wrap:anywhere}
+pre{background:var(--code);border:1px solid var(--line);border-radius:8px;padding:1rem 1.1rem;overflow-x:auto;line-height:1.5}
+pre code{background:none;border:0;padding:0;overflow-wrap:normal}
+.layout{display:grid;grid-template-columns:250px minmax(0,1fr);max-width:1400px;margin:0 auto}
+aside{position:sticky;top:0;height:100vh;overflow-y:auto;padding:1.6rem 1rem;border-right:1px solid var(--line);background:var(--elev)}
+aside b{font:700 1.2rem ui-monospace,Menlo,Consolas,monospace;display:block}
+aside small{color:var(--mute);display:block;margin:.1rem 0 1rem;font-size:.82rem}
+aside a{display:block;padding:.34rem .55rem;border-radius:5px;color:var(--mute);font-size:.88rem}
+aside a:hover{background:var(--soft);color:var(--ink);text-decoration:none}
+main{padding:2.2rem 3rem 5rem}
+main>section{max-width:980px}
+header{max-width:980px;border-bottom:1px solid var(--line);padding-bottom:1.8rem}
+h1{font-size:clamp(1.8rem,4vw,2.5rem);line-height:1.12;letter-spacing:-.025em;margin:.2rem 0 .8rem;text-wrap:balance}
+h2{font-size:1.5rem;letter-spacing:-.015em;line-height:1.25;margin:3rem 0 .8rem;padding-bottom:.45rem;border-bottom:1px solid var(--line);text-wrap:balance}
+h3{font-size:1.1rem;margin:1.7rem 0 .4rem}
+p,li{max-width:76ch}p{margin:.6rem 0}ul,ol{padding-left:1.25rem}li{margin:.3rem 0}
+.lead{font-size:1.1rem;color:var(--mute)}.mute{color:var(--mute)}.small{font-size:.88rem;color:var(--mute)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:.8rem;margin-top:1.3rem}
+.kpis div,.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.9rem 1.05rem}
+.kpis strong{display:block;font-size:1.65rem;line-height:1.2;letter-spacing:-.02em}
+.kpis span{font-size:.88rem;color:var(--mute);display:block;margin-top:.2rem}
+.scroll{overflow-x:auto;margin:1rem 0 1.3rem;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+table{width:100%;border-collapse:collapse;font-size:.92rem}
+th,td{text-align:left;padding:.55rem .8rem;border-bottom:1px solid var(--line2);vertical-align:top}
+th{background:var(--elev);font-size:.84rem;color:var(--mute);border-bottom:1px solid var(--line)}
+tr:last-child td{border-bottom:0}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.note{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:.85rem 1.1rem;margin:1.1rem 0}
+.note.warn{background:var(--warnbg)}.note p{margin:.3rem 0}
+.tag{display:inline-block;font-size:.78rem;font-weight:600;padding:.08rem .5rem;border-radius:99px;white-space:nowrap}
+.t-ok{color:var(--ok);background:var(--okbg)}.t-next{color:var(--next);background:var(--nextbg)}.t-warn{color:var(--warn);background:var(--warnbg)}
+figure{margin:1.2rem 0;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:1.1rem 1.2rem}
+figcaption{font-weight:650;margin-bottom:.2rem}figure .small{margin:0 0 .8rem}
+.bars{display:grid;grid-template-columns:minmax(120px,300px) minmax(0,1fr);gap:.45rem .9rem;align-items:center;font-size:.9rem}
+.bars i{display:flex;align-items:center;gap:.55rem;font-style:normal;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bars i::before{content:"";height:16px;width:calc(var(--w)*.78);min-width:2px;background:var(--bar);border-radius:0 4px 4px 0;flex:none}
+.bars i:hover::before{filter:brightness(1.15)}
+.dec{counter-reset:d;list-style:none;padding:0}.dec li{max-width:none;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.9rem 1.1rem;margin:.7rem 0}
+.dec h3{margin:0 0 .3rem}.dec p{margin:.35rem 0}
+.stack{display:grid;gap:.5rem;margin:1.1rem 0}
+.stack code{justify-self:start}.stack div{display:grid;grid-template-columns:170px minmax(0,1fr) auto;gap:.9rem;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.6rem .95rem;font-size:.92rem}
+.phase{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:1.1rem 1.3rem;margin:1rem 0}
+.phase h3{margin:0 0 .5rem;font-size:1.15rem}.phase .cols{display:grid;grid-template-columns:1.1fr 1fr;gap:1.3rem}
+.phase h4{margin:.2rem 0;font-size:.92rem;color:var(--mute)}.phase ul{margin:.2rem 0;font-size:.93rem}
+@media(max-width:960px){.layout{grid-template-columns:minmax(0,1fr)}aside{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line)}aside nav{display:flex;gap:.2rem;overflow-x:auto}aside a{flex:none}main{padding:1.4rem 1.1rem 3.5rem}.phase .cols{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:.84rem}th,td{padding:.45rem .55rem}.bars{grid-template-columns:minmax(0,1fr);gap:.15rem}.bars i{margin-bottom:.5rem}.stack div{grid-template-columns:minmax(0,1fr);gap:.2rem}.stack .tag{justify-self:start}}
+@media print{aside{display:none}.layout{display:block}}
+</style>
+</head>
+<body>
+<div class="layout">
+<aside><b>rage</b><small>Foundations plan · draft for review · 21 Dec 2026</small>
+<nav>
+<a href="#decisions">Decisions</a><a href="#goal">What winning means</a><a href="#measured">What I measured</a><a href="#cleanroom">Clean-room rules</a><a href="#architecture">Architecture</a><a href="#rules">Rules, UCI, tablebases</a><a href="#crash">Never crash</a><a href="#testing">Correctness testing</a><a href="#loop">A fast feedback loop</a><a href="#lab">Strength lab</a><a href="#training">Training groundwork</a><a href="#phases">Phases and gates</a><a href="#carbyne">carbyne work</a><a href="#risks">Risks</a><a href="#vectors">Appendix: hard positions</a><a href="#limits">Method and limits</a>
+</nav></aside>
+<main>
+<header>
+<h1>Build the test lab before the engine gets clever</h1>
+<p class="lead">carbyne is ready to start on, and a prototype move generator built on it matched every standard perft count within hours. What will limit us is proof: testing the way Stockfish does takes about 85 hours per patch on this machine. So this plan builds a lab that screens ideas in minutes and confirms them overnight, alongside a crash-proof engine shell and a complete small-net training loop, and leaves deliberate openings for the frontier research to follow.</p>
+<div class="kpis">
+<div><strong>85 hours → minutes</strong><span>per idea, by screening eight at once and confirming the survivors overnight</span></div>
+<div><strong>3 to 73 Elo</strong><span>Stockfish's lead over second place, depending on the opening book</span></div>
+<div><strong>24 of 24</strong><span>move-generation gates passed by the prototype, with no unsafe board code</span></div>
+<div><strong>0 blockers</strong><span>in carbyne for starting; 8 gaps to close along the way</span></div>
+</div>
+</header>
+<section id="decisions">
+<h2>Decisions</h2>
+<h3>Settled on 21 December</h3>
+<ul>
+<li><b>Tournaments are not a goal; openness is.</b> We publish how the engine is made: the test log with its failures, the provenance log, training data recipes, nets, and a plain statement of what AI wrote. TCEC's rules no longer constrain us.</li>
+<li><b>First target +10 Elo over Stockfish, long-term ambition +100.</b> Measured on an unbalanced book, at 60+0.6, on one thread and eight.</li>
+<li><b>The engine we compare is the fastest one we can build.</b> Overflow checks come out of the search in the playing build, and stay on in the test build.</li>
+<li><b>Feedback has to be fast.</b> The new section <a href="#loop">A fast feedback loop</a> replaces 85-hour tests for daily work.</li>
+</ul>
+<h3>Still open</h3>
+<p>I will follow these recommendations unless you say otherwise.</p>
+<ol class="dec">
+<li><h3>1. Train on our own games?</h3><p><b>Recommendation:</b> yes, as the default, because it leaves no licence question over the nets. With tournaments out of the picture, openly licensed sets become a legitimate shortcut if we credit them. Incipit's author publishes 67 billion self-play positions under a Creative Commons attribution licence.</p></li>
+<li><h3>2. Does "zero dependencies" cover development tools?</h3><p><b>Recommendation:</b> no. Everything we ship is ours plus carbyne. PyTorch, fastchess and Stockfish binaries are pinned tools that never link into the engine.</p></li>
+<li><h3>3. What do we call the binary?</h3><p><code>rage</code> is already a well-known Rust encryption tool, on crates.io and in Homebrew, and installs a binary of the same name. <b>Recommendation:</b> keep the project name and ship as <code>rage-chess</code>, which was free on crates.io today.</p></li>
+<li><h3>4. Will you pay for rented cores later?</h3><p>The faster loop makes this less pressing. <b>Recommendation:</b> decide after phase 5. The likely first use is generating training games, at about $25 per billion positions at 5,000 nodes a move.</p></li>
+</ol>
+</section>
+<section id="goal">
+<h2>What winning means</h2>
+<p>Top engines rarely lose from ordinary openings, so the measured gap depends mostly on where games start.</p>
+<div class="scroll"><table>
+<tr><th>Rating list</th><th>Openings</th><th class="n">Stockfish's lead over #2</th><th class="n">Stockfish's draws</th></tr>
+<tr><td><a href="https://computerchess.org.uk/ccrl/4040/">CCRL 40/15</a> (SF18)</td><td>Balanced</td><td class="n">3 Elo</td><td class="n">88%</td></tr>
+<tr><td><a href="http://www.cegt.net/">CEGT 40/20</a> (SF19)</td><td>Balanced</td><td class="n">15 Elo</td><td class="n">77%</td></tr>
+<tr><td><a href="https://www.sp-cc.de/files/uho_full_list.txt">SPCC</a> (SF19)</td><td>Unbalanced</td><td class="n">73 Elo</td><td class="n">49%</td></tr>
+</table></div>
+<ul>
+<li><b>Arithmetic all but rules out hundreds of Elo.</b> If 90% of games are drawn and we never lose, we score 55%, which is +35 Elo. Even on unbalanced openings, winning every good side and holding every bad one is 75%, or +191. Reaching +200 means winning from the worse side.</li>
+<li><b>+100 on an unbalanced book is hard but possible.</b> It means scoring 64%. Stockfish 19 scored about 60% against version 18 in our own fast match, so +100 over the latest release is more than one full Stockfish generation. It will not come from polishing.</li>
+<li><b>The target moves fast.</b> Stockfish 19 is about 45 Elo above 18 after seven months, and by 29 November its development version was already 33 above 19 (<a href="https://github.com/official-stockfish/Stockfish/wiki/Regression-Tests">their figures</a>, unbalanced book).</li>
+<li><b>Getting close is achievable; the last stretch is the contest.</b> Incipit, a clean-room, AI-written Rust engine trained on its own games, was created in late September and stood at 3743 on CCRL Blitz this month, against 3806 for Stockfish 19 running on eight cores. It is GPL, so we do not read its code, but it shows a base like ours can get within sight quickly. New ideas have to supply the rest.</li>
+</ul>
+</section>
+<section id="measured">
+<h2>What I measured on this machine</h2>
+<p>Everything here comes from a throwaway carbyne prototype and official Stockfish binaries run as black boxes. The machine is a Ryzen 9 9950X (16 cores, two 32 MB L3 caches, full AVX-512), 123 GB of RAM and an RTX 4060 with 8 GB. Background services were running, so treat differences under about 1% as noise unless an interval is given.</p>
+
+<h3>Test throughput is the bottleneck</h3>
+<figure>
+<figcaption>Hours to finish one SPRT on this box, by how small a gain it can resolve</figcaption>
+<p class="small">10+0.1, 16 games at once, about 1,880 games/hour. Expected length when the true gain sits on a bound, with 5% error rates. Bounds are in normalized Elo (nElo).</p>
+<div class="bars">
+<span>⟨0, 10⟩ for early development</span><i style="--w:4.0%">3.4 h</i>
+<span>⟨0, 5⟩ for a maturing engine</span><i style="--w:16.0%">14 h</i>
+<span>⟨0, 3⟩</span><i style="--w:44.4%">38 h</i>
+<span>⟨0, 2⟩, what Stockfish uses</span><i style="--w:100%">85 h</i>
+</div>
+</figure>
+<p>This is what copying Stockfish's method would cost, and why we <a href="#loop">do not</a>. One ⟨0, 2⟩ test needs about 1,360 core-hours, or roughly $18 on a 192-core AWS spot instance at $0.0135 per core-hour (price read 21 Dec 2026), assuming those cores match ours; slower server cores will cost somewhat more.</p>
+
+<h3>One game per physical core, never per hyperthread</h3>
+<div class="scroll"><table>
+<tr><th>Stockfish 19 instances</th><th class="n">Speed of each</th><th class="n">Total</th></tr>
+<tr><td>1</td><td class="n">2.42 Mnps</td><td class="n">2.4 Mnps</td></tr>
+<tr><td>8</td><td class="n">2.22</td><td class="n">17.7</td></tr>
+<tr><td>16 (one per core)</td><td class="n">1.99</td><td class="n">31.8</td></tr>
+<tr><td>32 (hyperthreads too)</td><td class="n">1.15</td><td class="n">36.9</td></tr>
+</table></div>
+<p>Doubling the games buys 16% more total speed and costs each engine 42% of its own. Repeat runs on one core vary by 0.5%. With one engine using many threads, Stockfish goes from 1.8 Mnps to 25.0 at 16 threads (13.9×), which is the scaling I would hold ourselves to.</p>
+
+<p><b>Speed is strength.</b> Giving Stockfish 25% more nodes at 5,000 nodes a move was worth +83 ± 17 Elo over 800 games. The value shrinks as games get longer: older Stockfish data puts 1% of speed at about 2.1 Elo in short games and 1.4 in long ones. Either way, a 10% faster engine beats most clever patches.</p>
+<h3>Match calibration</h3>
+<div class="scroll"><table>
+<tr><th>Match</th><th>Openings</th><th class="n">Games</th><th class="n">Draws</th><th class="n">Elo</th><th class="n">nElo</th></tr>
+<tr><td>Stockfish 19 against itself</td><td>Unbalanced</td><td class="n">500</td><td class="n">49%</td><td class="n">+14.6 ± 14.9</td><td class="n">+30 ± 30</td></tr>
+<tr><td>The same again, new seed</td><td>Unbalanced</td><td class="n">2,000</td><td class="n">47%</td><td class="n">+1.2 ± 7.8</td><td class="n">+2 ± 15</td></tr>
+<tr><td>Stockfish 19 against 18</td><td>Unbalanced</td><td class="n">500</td><td class="n">46%</td><td class="n">+67.6 ± 16.7</td><td class="n">+126 ± 30</td></tr>
+<tr><td>Stockfish 19 against 18</td><td>Balanced</td><td class="n">500</td><td class="n">88%</td><td class="n">+27.9 ± 10.0</td><td class="n">+85 ± 30</td></tr>
+</table></div>
+<ul>
+<li><b>The first row is a warning.</b> Two identical programs, 500 games, and the runner reported a 97% likelihood that one was stronger. The larger rerun shows it was luck. This is how bad patches get merged, and why the lab has fixed rules.</li>
+<li><b>Unbalanced openings are worth about twice the games.</b> The same pair of engines gives a signal 1.5 times as strong, and the games needed fall with its square. With only 500 games each, that ratio is approximate.</li>
+<li><b>No crashes, illegal moves or time losses</b> in all 3,500 games. A remaining bias smaller than about 15 nElo would not show up yet; the phase 3 self-match has to be larger.</li>
+</ul>
+
+
+<h3>NNUE: cache behaviour matters more than arithmetic</h3>
+<figure>
+<figcaption>Cost of one accumulator update when the feature rows are not already cached</figcaption>
+<p class="small">Nanoseconds, AVX-512 build, 12,288 features, rows picked at random. This is a worst case: real search reuses rows heavily, and a cached row costs 53–58 ns at L1=1024.</p>
+<div class="bars">
+<span>24 MB net, 1 thread</span><i style="--w:4%">119</i>
+<span>24 MB net, 16 threads, one shared copy</span><i style="--w:3.9%">115</i>
+<span>24 MB net, 16 processes, private copies</span><i style="--w:36.7%">1,095</i>
+<span>36 MB net, 16 threads, shared</span><i style="--w:10.7%">320</i>
+<span>72 MB net, 16 threads, shared</span><i style="--w:100%">2,982</i>
+</div>
+</figure>
+<ul>
+<li><b>Keep the net in read-only file-backed memory in its final layout.</b> The kernel then shares one copy between every engine process. If we rearrange weights at load time, each of 16 test games carries its own copy and fights for L3.</li>
+<li><b>Net size has a cliff at the L3 size.</b> Next session's architecture work has to be judged at full load, not on one thread.</li>
+<li><b>Safe Rust is fine for most of inference.</b> Accumulator updates and activation auto-vectorise well. The first dense layer does not: 331 ns in safe code against 48 ns with VNNI intrinsics and 35 ns when also skipping zeros. That one kernel is where <code>unsafe</code> earns its place.</li>
+</ul>
+
+<h3>Move generation</h3>
+<p>The prototype generator is fully legal, handles Chess960 and contains no unsafe code outside the PEXT instruction itself. All 24 gates passed: six standard positions, four slider methods, up to 193,690,690 nodes each. On 20 harder positions collected today it got 19, and the miss exposed a <a href="#rules">real design trap</a>.</p>
+<div class="scroll"><table>
+<tr><th>Variant</th><th class="n">Tables</th><th class="n">Bulk perft</th><th class="n">Every move made</th><th class="n">vs PEXT (made)</th></tr>
+<tr><td>PEXT, x86-64-v3</td><td class="n">841 KB</td><td class="n">479 Mnps</td><td class="n">74.8 Mnps</td><td class="n">baseline</td></tr>
+<tr><td>Hyperbola quintessence</td><td class="n">2 KB</td><td class="n">461</td><td class="n">72.0</td><td class="n">−3.7% ± 1.2</td></tr>
+<tr><td>Magic (our own numbers)</td><td class="n">841 KB</td><td class="n">459</td><td class="n">71.2</td><td class="n">−4.7% ± 1.5</td></tr>
+<tr><td>Obstruction difference</td><td class="n">4 KB</td><td class="n">430</td><td class="n">59.0</td><td class="n">−21.1% ± 1.5</td></tr>
+<tr><td>PEXT, overflow checks off</td><td class="n">841 KB</td><td class="n">486</td><td class="n">74.5</td><td class="n">−0.3% ± 0.8</td></tr>
+<tr><td>Magic, x86-64-v2 build</td><td class="n">841 KB</td><td class="n">437</td><td class="n">51.9</td><td class="n">−30.6% ± 0.8</td></tr>
+</table></div>
+<ul>
+<li><b>Start with hyperbola quintessence.</b> It gives up 4% of raw move generation, a small slice of real search time, and leaves 839 KB of cache for the net. It also works on every future platform. PEXT stays as a build option to retest inside a real search.</li>
+<li><b>Overflow checks cost about 1% at most</b> once move lists are left uninitialised, so test builds can keep them on.</li>
+<li><b>The compile target matters for the whole engine.</b> The same magic code runs 27% slower built for v2 than for v3, so we ship one binary per CPU level instead of dispatching only the NNUE code.</li>
+</ul>
+
+<h3>Transposition table and clock</h3>
+<ul>
+<li><b>Prefetching saves 60–120 ns per probe</b> on tables of 1 GB or more. Huge pages save another 7–33 ns on top.</li>
+<li><b>Allocating a big hash can stall.</b> An 8 GB table took 0.4 s when memory was free, but 7.5 s in my first run and 8–20 s in six other runs while memory was fragmented. Hash setup must be lazy and touched in parallel, and <code>isready</code> answers only once it is done.</li>
+<li><b>Use the vDSO clock:</b> 18 ns per read. carbyne's convenience function <code>monotonic_nanos()</code> makes a real system call each time, at 79 ns.</li>
+</ul>
+
+<h3>Training speed on the RTX 4060</h3>
+<div class="scroll"><table>
+<tr><th>First layer</th><th class="n">King buckets</th><th class="n">Positions/s</th><th class="n">Time for 10 billion</th></tr>
+<tr><td>512</td><td class="n">1</td><td class="n">0.93 M</td><td class="n">3.0 h</td></tr>
+<tr><td>1024</td><td class="n">10</td><td class="n">0.36 M</td><td class="n">7.8 h</td></tr>
+<tr><td>1536</td><td class="n">10</td><td class="n">0.22 M</td><td class="n">12.6 h</td></tr>
+<tr><td>3072</td><td class="n">10</td><td class="n">0.10 M</td><td class="n">27.9 h</td></tr>
+</table></div>
+<p>This is plain PyTorch with synthetic data already on the GPU, so it is a floor for the GPU step and excludes data loading. Small nets can be trained here overnight. Published figures for a rented RTX 4090 with tuned trainers are 2.9–3.8 M positions/s, at about $0.42 an hour.</p>
+</section>
+<section id="cleanroom">
+<h2>Clean-room rules</h2>
+<p>I checked licences live instead of trusting memory, and it mattered: Viridithas, which many people remember as MIT, was MIT up to v20.0.0 and has been AGPL since. Its current code is off limits to us.</p>
+<div class="scroll"><table>
+<tr><th>Category</th><th>What we may do</th><th>Examples (verified 21 Dec 2026)</th></tr>
+<tr><td><span class="tag t-warn">Closed</span></td><td>Never open the source. Run official binaries as opponents only.</td><td>Stockfish, OpenBench, nnue-pytorch, cutechess (GPL-3.0); Viridithas, Reckless (AGPL-3.0); fishtest (no licence found)</td></tr>
+<tr><td><span class="tag t-next">Ideas only</span></td><td>Papers, wikis, blogs, release notes. Record the source, then write our own.</td><td>Van den Bergh's statistics papers, Chess Programming Wiki, engine release notes</td></tr>
+<tr><td><span class="tag t-ok">Open</span></td><td>May read and use, with attribution. We still write our own.</td><td>fastchess, bullet, Fathom (MIT); official-stockfish/books (CC0)</td></tr>
+</table></div>
+<ul>
+<li><b>A provenance log.</b> <code>PROVENANCE.md</code> gets a line for each non-obvious technique: where the idea came from, its licence, the date checked. A new source is checked before it is opened.</li>
+<li><b>An honest limit.</b> I am a language model trained on public code, which very likely includes GPL engines, and you have worked on engines yourself. Neither of us can prove a blank slate. What we can do is derive code from specifications, papers and measurements, keep the log, and run a similarity scan against the major GPL engines before each release. The scan should report scores only, so nobody reads the matched code.</li>
+<li><b>Old Chess.com work stays out.</b> I saw <code>trunk/chess</code> next to this repo and did not open the files in it.</li>
+</ul>
+</section>
+<section id="architecture">
+<h2>Architecture</h2>
+<p>One workspace of small crates. Dependencies point downwards only, and nothing below the two binaries touches the operating system: clocks, memory, threads and output are passed in. That keeps search deterministic in tests and makes a later wasm or mobile build a matter of writing a new shell.</p>
+<div class="stack">
+<div><code>rage</code><span>The engine binary: entry point, stdin thread, memory maps, thread pool, crash guard</span><span class="tag t-next">talks to the OS</span></div>
+<div><code>rage-lab</code><span>Match runner, SPRT, book builder, data generation, speed comparison</span><span class="tag t-next">talks to the OS</span></div>
+<div><code>rage-uci</code><span>Bytes to commands, option registry, session state machine, output formatting</span><span class="tag t-ok">no unsafe</span></div>
+<div><code>rage-search</code><span>Search, transposition table, histories, move ordering, time management</span><span class="tag t-ok">no unsafe</span></div>
+<div><code>rage-tb</code><span>Syzygy probing and opening books, over borrowed byte slices</span><span class="tag t-ok">no unsafe</span></div>
+<div><code>rage-nnue</code><span>Feature sets, accumulator stack, refresh cache, net file format</span><span class="tag t-ok">no unsafe</span></div>
+<div><code>rage-simd</code><span>A few vector kernels, each with a scalar twin</span><span class="tag t-warn">the only unsafe</span></div>
+<div><code>rage-core</code><span>Position, legal moves, Zobrist keys, static exchange, FEN, SAN, perft</span><span class="tag t-ok">no unsafe</span></div>
+</div>
+<p>A development-only crate, <code>rage-testkit</code>, holds the position generators and the slow reference rules implementation. The trainer lives in <code>trainer/</code>, outside the workspace, and is never linked into anything we ship.</p>
+
+<h3>Choices that keep the frontier work open</h3>
+<p>These are cheap now and expensive to retrofit. Each one exists because a technique used by current top engines, or one we may want to try, needs it.</p>
+<div class="scroll"><table>
+<tr><th>Built in from the start</th><th>What it unlocks</th></tr>
+<tr><td><code>make_move</code> reports every change to a generic observer: pieces added and removed, attacks gained and lost, pawn structure changes. Perft passes an observer that compiles to nothing.</td><td>King buckets, threat inputs, pawn-pair inputs, incremental correction-history keys</td></tr>
+<tr><td>Accumulator refresh is a rule over king square <em>and</em> material, not "the king changed bucket"</td><td>Features keyed on heavy pieces, as in Stockfish's current nets</td></tr>
+<tr><td>Search is generic over an <code>Evaluator</code>: push, pop, refresh, evaluate. Raw and corrected scores stay separate.</td><td>Swapping net designs without touching search; extra output heads</td></tr>
+<tr><td>Alpha-beta can be called from any node with a budget and a window</td><td>Hybrids with tree search, policy nets</td></tr>
+<tr><td>Every search patch sits behind a run-time switch in development builds, and becomes a constant once accepted</td><td>Testing eight ideas in the same games; one binary for a whole day of experiments</td></tr>
+<tr><td>A game can be played start to finish inside one process, with both sides sharing the net</td><td>Fast training-data generation, since a general-purpose runner loses nearly half the CPU on very short searches</td></tr>
+<tr><td>Every search constant sits in one registry with range and step, exposed as UCI options only in tuning builds</td><td>Automated tuning from the first week</td></tr>
+<tr><td>Pruning decisions can be logged as features, choice and outcome, compiled out by default</td><td>Learned pruning and reductions</td></tr>
+<tr><td>The net file carries architecture, feature set, per-layer types and scales, and training provenance</td><td>Many experiments side by side without guesswork</td></tr>
+</table></div>
+<pre><code>pub trait Evaluator {
+    fn refresh(&amp;mut self, pos: &amp;Position);
+    fn push(&amp;mut self, before: &amp;Position, delta: &amp;MoveDelta, after: &amp;Position);
+    fn pop(&amp;mut self);
+    fn evaluate(&amp;mut self, pos: &amp;Position) -&gt; RawScore;
+}</code></pre>
+
+<h3>Threads and shared memory</h3>
+<ul>
+<li><b>Lazy SMP first.</b> Threads share the transposition table and little else. It is simple, and Stockfish's 13.9× at 16 threads shows how far independent threads go on this chip.</li>
+<li><b>The table is <code>&amp;[AtomicU64]</code>, with no unsafe code.</b> A two-word entry stores its key XORed with its data, so a torn write reads as a miss. We already tested this: carbyne's schedule explorer caught the tear in a naive two-word entry and exhausted all 367 interleavings of the XOR version without finding one.</li>
+<li><b>A table move is always checked for legality before it is played,</b> so even a key collision cannot corrupt the board.</li>
+<li><b>Search threads get explicit stacks</b> sized from a hard ply limit, because carbyne's 256 KB default is too small for deep recursion.</li>
+</ul>
+
+<h3>Builds</h3>
+<ul>
+<li><b>One binary per CPU level:</b> x86-64-v2, v3, and v4 with VNNI. Each checks the CPU at startup and exits with a clear message instead of an illegal instruction. A single universal file can come later.</li>
+<li><b>Toolchain pinned to carbyne's:</b> Rust 1.100.0, mold, the same linker flags, <code>panic=abort</code>, static-pie. The prototype built this way without trouble.</li>
+<li><b>carbyne as a pinned git revision,</b> with a local path override. The crates.io 0.1.0 release is 83 commits behind and lacks things we need.</li>
+</ul>
+</section>
+<section id="rules">
+<h2>Rules, UCI and tablebases</h2>
+<h3>Rules</h3>
+<p>Chess960 is in from the first line of code, because castling as "king takes own rook" is painful to add later. Three traps deserve naming, since each has broken a published engine or library:</p>
+<ul>
+<li><b>En passant legality must be tested on the board after the capture,</b> diagonals included. One current MIT library gets this wrong and crashes.</li>
+<li><b>The en passant square counts for repetition only if the capture is legal.</b> Otherwise a real threefold goes unseen.</li>
+<li><b>A 256-entry move list can overflow.</b> No reachable position is thought to exceed 218 moves, but a hand-written one can: my prototype silently dropped 7 of 263. We reject impossible piece counts at the door, and the list refuses to overflow regardless.</li>
+</ul>
+<h3>UCI</h3>
+<p>The April 2006 specification leaves gaps that real GUIs and runners fall into. This is how we would settle them:</p>
+<div class="scroll"><table>
+<tr><th>Situation</th><th>Our behaviour</th></tr>
+<tr><td>Illegal move or bad FEN</td><td>Report it with <code>info string</code>, answer <code>go</code> with <code>bestmove 0000</code>, recover on the next valid position. Stockfish 19 exits instead, which leaves the Arena GUI hanging.</td></tr>
+<tr><td>Zero or negative time</td><td>Move at once. Several engines have stalled here.</td></tr>
+<tr><td><code>go infinite</code> or <code>go ponder</code> finishes early</td><td>Hold the move until <code>stop</code> or <code>ponderhit</code></td></tr>
+<tr><td><code>isready</code> during a search</td><td>Answer immediately</td></tr>
+<tr><td><code>setoption</code> during a search</td><td>Queue it until the search ends</td></tr>
+<tr><td>Castling input</td><td>Accept <code>e1g1</code>, <code>e1h1</code> and <code>O-O</code>; reply in the form the mode requires</td></tr>
+<tr><td>Very long games</td><td>No fixed line or history limit. The 75-move rule allows a <code>position</code> line of about 90 KB, and some engines have crashed near 500 moves.</td></tr>
+</table></div>
+<p><b>Options at launch:</b> <code>Hash</code>, <code>Clear Hash</code>, <code>Threads</code>, <code>MultiPV</code>, <code>Ponder</code>, <code>Move Overhead</code>, <code>UCI_Chess960</code>, <code>UCI_ShowWDL</code>, <code>UCI_AnalyseMode</code>, <code>EvalFile</code>, and with phase 6 the four Syzygy options. Strength limiting comes after we have a calibrated rating. Commands beyond the spec: <code>bench</code>, <code>go perft</code>, <code>d</code>, <code>eval</code>.</p>
+<h3>Tablebases</h3>
+<p>Correct, but not urgent. Stockfish measured six-man tables at +16 Elo in version 10, +2.7 in version 15 and −1.3 ± 1.5 in 17.1. We write our own prober, using Fathom (MIT) as the reference because no complete written description of the format exists. It reads with <code>pread</code> first: a failed read is then an ordinary error, whereas a failed memory map kills the process. The table files are free to redistribute; the 3–5 man set is about 1 GB and the 6-man set about 160 GB.</p>
+<h3>Opening books</h3>
+<p>TCEC and CCRL both switch off an engine's own book, so this is for casual play and for our testing. Our own format comes first. Polyglot support depends on 781 published constants for which I found no licence, so I would load them from an optional file and leave them out of the repo.</p>
+</section>
+<section id="crash">
+<h2>Never crash, never forfeit</h2>
+<p>A freestanding binary with <code>panic=abort</code> has no safety net: any panic, on any thread, ends the process and loses the game. So the plan is several independent layers.</p>
+<div class="scroll"><table>
+<tr><th>Layer</th><th>What it does</th></tr>
+<tr><td>Cannot be written</td><td>Library crates forbid unsafe code. Squares, pieces and moves are types that cannot hold an invalid index. Every collection has a fixed capacity and every loop a bound.</td></tr>
+<tr><td>Cannot be built</td><td>A check on the final binary walks its call graph and fails if any panic path is reachable from the search. The prototype shows this is practical: with overflow checks off, each move-generation function had at most one panic call left.</td></tr>
+<tr><td>Cannot get in</td><td>All input is parsed as bytes with explicit limits. A bad position or move leaves the previous state untouched and prints an <code>info string</code>. A hash size that cannot be allocated keeps the old table.</td></tr>
+<tr><td>Cannot run late</td><td>The control thread, not the search, owns the deadline. If the search has not stopped by the hard limit, the control thread answers with the best move published so far.</td></tr>
+<tr><td>Recovers anyway</td><td>If a panic or fault still happens, a hook prints the last good best move and re-executes the engine in place on the same pipes. UCI resends the whole game with each <code>position</code> command, so only the options need carrying over.</td></tr>
+</table></div>
+<p>The last layer hides bugs from opponents, never from us: any recovery fails the test run and saves a file that reproduces it. It needs a panic hook that carbyne does not have yet, so I have not prototyped it.</p>
+<h3>Other engines' failures become our tests</h3>
+<p>The research turned up 25 or so documented crashes, stalls and forfeits. Each becomes a named test in phase 2. A sample:</p>
+<ul>
+<li>A game of 128 moves (Viridithas) and one of about 500 (Ethereal): replay a 20,000-ply <code>position</code> line.</li>
+<li>Forty pieces, a missing king, the digit 9 in a rank, an empty FEN (all Stockfish).</li>
+<li><code>stop</code> arriving in the same write as <code>go</code> (Lc0), and an instant <code>ponderhit</code> (Lynx).</li>
+<li>A bad table move played as if legal (FabChess), and a late helper thread reporting an old move (Berserk).</li>
+<li>Stack overflow on Windows and macOS, where threads get smaller stacks (Simbelmyne, Alexandria).</li>
+</ul>
+<h3>Two build flavours</h3>
+<p>carbyne's rule is that assertions stay on in release. In a game that has a cost: an overflow in one evaluation out of a billion would forfeit a won position instead of slightly misjudging one node. So we keep two: an <b>armed</b> build with overflow checks and all invariants, used for tests, fuzzing, data generation and soak matches, and a <b>play</b> build with wrapping arithmetic in the search, protected by the layers above. Every strength comparison uses the play build.</p>
+</section>
+<section id="testing">
+<h2>Correctness testing</h2>
+<div class="scroll"><table>
+<tr><th>Technique</th><th>What it catches</th><th>When it runs</th></tr>
+<tr><td>Perft against published counts, standard and Chess960</td><td>Wrong move generation</td><td>Shallow on every commit; deep nightly, positions in parallel</td></tr>
+<tr><td>Differential test against our own slow, obvious rules engine</td><td>Bugs that perft totals hide, and wrong special cases. A second implementation written from the FIDE rules, sharing no code with the fast one.</td><td>Every commit, fresh seeds nightly</td></tr>
+<tr><td>Property tests with <code>carbyne-prop</code></td><td>Incremental state drifting from recomputed state: keys, pins, checkers, accumulators. Make then unmake must be the identity; FEN must round-trip.</td><td>Every commit; long soak nightly</td></tr>
+<tr><td>Fuzzing FEN, UCI, PGN, book, net and tablebase parsers</td><td>Panics and hangs on hostile input. Structured generators plus raw byte mutation, since carbyne has no coverage-guided fuzzer.</td><td>Every commit briefly; nightly for hours</td></tr>
+<tr><td>Session fuzzing</td><td>Commands in awkward orders: <code>stop</code> with no search, <code>setoption</code> mid-search, <code>quit</code> while thinking, pipes closing early</td><td>Every commit</td></tr>
+<tr><td>Schedule exploration</td><td>Races in the table, stop flag and thread pool under weak memory</td><td>When those files change, and nightly</td></tr>
+<tr><td>Miri</td><td>Undefined behaviour in <code>rage-simd</code></td><td>When it changes, and nightly</td></tr>
+<tr><td>Scalar twin comparison</td><td>A vector kernel that differs from its plain version by even one bit</td><td>Every commit, each CPU level</td></tr>
+<tr><td>Mutation testing</td><td>Rules code that no test would notice breaking</td><td>Nightly on changed files</td></tr>
+<tr><td>Bench signature</td><td>An unintended change in search behaviour. A fixed search has a fixed node count, recorded in the commit message.</td><td>Every commit</td></tr>
+</table></div>
+<p><b>Speed changes get the same rigour as strength changes.</b> My first timing pass suggested hyperbola tied PEXT. An interleaved, paired rerun put it 3.7% behind, with an interval that excludes zero. So <code>just bench-compare</code> will always interleave the two builds, pair the runs and print a confidence interval, both on an idle machine and with all 16 cores busy. For finding the cause, <code>microscope record</code> already reports IPC, top-down slots and per-function misses on our static builds.</p>
+</section>
+<section id="loop">
+<h2>A fast feedback loop</h2>
+<p>The 85-hour figure is what it costs to copy Stockfish's method: one patch per test, 10+0.1 games, and enough certainty to resolve 2 nElo. None of that is compulsory. I tested four ways to go faster, using the known gap between Stockfish 19 and 18 as the thing to detect.</p>
+
+<figure>
+<figcaption>Evidence gathered per hour on this machine, relative to 10+0.1 games</figcaption>
+<p class="small">Same two engines throughout. Ranges are approximate 95% intervals. The 10+0.1 baseline assumes the gap is the same as at 2.5+0.025, where I measured it.</p>
+<div class="bars">
+<span>10+0.1, about 1,900 games/h</span><i style="--w:8%">1</i>
+<span>5,000 nodes a move, 70,000 games/h</span><i style="--w:52%">6.5 (3–11)</i>
+<span>1+0.01, 21,700 games/h</span><i style="--w:100%">12.5 (9–17)</i>
+</div>
+</figure>
+
+<h3>Three that work, one that does not</h3>
+<div class="scroll"><table>
+<tr><th>Change</th><th>What I found</th><th>What it costs us</th></tr>
+<tr><td><b>Much shorter games</b><br>1+0.01 on a real clock</td><td>The signal was as strong as in games 2.5 times longer: +132 ± 22 nElo against +126 ± 30. No time losses in 3,000 games. On its own this turns 85 hours into about 7.</td><td>Says nothing about how a patch scales to long games</td></tr>
+<tr><td><b>Many patches in the same games</b><br>Side A plays a random set of patches, side B plays the opposite set</td><td>Three factors shared 2,400 real games, each measured with the precision of all 2,400. A simulation with eight patches behaves the same way.</td><td>Patches must be switchable at run time. Large effects get understated.</td></tr>
+<tr><td><b>Bounds that suit our budget</b><br>⟨0, 8⟩, 5% false passes, 20% misses</td><td>By calculation, 7 to 10 times more strength gained per hour than ⟨0, 2⟩, depending on how good our ideas are</td><td>We miss one in five patches worth 8 nElo, and most worth 2. Between 1% and 12% of accepted patches would be small losses.</td></tr>
+<tr><td><b>Judging moves instead of playing games</b></td><td><b>Rejected.</b> On 7,561 positions, with a deep search as judge, it could not tell Stockfish 19 from 18 (z = 0.8). The same computing spent on fixed-node games would give z ≈ 7.
+</td><td>Not used. Kept here so nobody has to try it again.
+</td></tr>
+</table></div>
+
+<h3>The loop</h3>
+<div class="stack">
+<div><b>About a minute</b><span>Correctness tests, bench signature, paired speed test. A pure speed-up is proven here and needs no games.</span><span class="tag t-ok">every change</span></div>
+<div><b>About 40 minutes</b><span>Eight patches at once in 1+0.01 games, with ⟨0, 8⟩ bounds: about five minutes per idea. This is a simulated average, and one batch in ten runs past 65 minutes. Refilling a slot as soon as its patch is decided would bring it nearer two minutes per idea.</span><span class="tag t-ok">many a day</span></div>
+<div><b>Overnight</b><span>The day's accepted patches together at 10+0.1, against the last confirmed version. A combined +25 nElo is settled in about an hour.</span><span class="tag t-next">decides what stays</span></div>
+<div><b>Weekend</b><span>60+0.6 against Stockfish. 36 hours gives about 11,000 single-thread games (± 6 nElo) or 1,400 with eight threads (± 18), so the two alternate.</span><span class="tag t-next">the real score</span></div>
+</div>
+<p>This is a different question, not a free lunch. We ask "is this worth keeping for now?" many times a day, and settle "are we really stronger?" every night in longer games. When we do want Stockfish's own precision on one patch, 1+0.01 gives it in about 7 hours.</p>
+
+<h3>What keeps it honest</h3>
+<ul>
+<li><b>Short games never have the last word.</b> Some patches help fast games and hurt slow ones. Nothing stays unless its batch also passes at 10+0.1.</li>
+<li><b>We measure our own screen.</b> One rejected patch in ten also goes to the overnight test. That shows how often the screen throws away something good, and how well short games predict longer ones for this engine.</li>
+<li><b>If the nightly test fails,</b> nothing from that day is kept until a shared-game run at 10+0.1 finds the culprit.</li>
+<li><b>Shared games have limits.</b> In my test, the shared-game estimates of two very large effects were about 30% below the one-at-a-time values (35 against 53 nElo, and 90 against 124), probably because scores saturate when big effects stack. Real patches are far smaller. Anything that looks larger than about 30 nElo gets its own test.</li>
+<li><b>Two patches to the same mechanism never share a batch.</b> Pairwise interactions cancel in this design, but only because each side plays the exact opposite of the other.</li>
+<li><b>Changes to threading and time management</b> skip the screen and go straight to games that exercise them.</li>
+<li><b>The bounds depend on an assumption</b> about how good our ideas are. We start from a guess (average effect −1 nElo, spread 5) and refit it from our own log every month.</li>
+</ul>
+<p><b>Fixed-node games keep a smaller job.</b> They give identical results on any machine under any load, which suits training data and mixed rented hardware. They are not our judge of strength: they cannot see speed, the gap between 19 and 18 shrank to +53 ± 9 nElo, and a <a href="https://talkchess.com/viewtopic.php?p=826274">Stockfish developer reported</a> a version that was +8 ± 3 Elo on a clock and −5 ± 4 at 10,000 nodes.</p>
+<p class="small">Testing several patches in the same games has been <a href="https://talkchess.com/viewtopic.php?p=966686">proposed on TalkChess</a> before; I found no engine project that says it works this way routinely. All of this is standard experimental design: a foldover factorial, sequential testing, and independent confirmation.</p>
+
+<h3>Why this suits a +100 goal</h3>
+<p>Test length falls with the square of the effect. A 2 nElo patch needs 160,000 games; a 20 nElo idea needs about 1,600, which is under five minutes at 1+0.01. Small machines are bad at polishing and good at checking big swings. So the lab reserves time for bold ideas, tested alone at coarse bounds, and expects most of them to fail quickly.</p>
+</section>
+<section id="lab">
+<h2>Strength lab</h2>
+<p>Built before the search, because every search change depends on it. Today's calibration matches already used this runner, book and core pinning.</p>
+<h3>Runner</h3>
+<p>Start with fastchess: MIT, used by Stockfish's own framework, and it handled our matches cleanly. Pin the version. Later, <code>rage-lab match</code> replaces it using carbyne's child-process support, mainly to place games by L3 cache, void a whole pair on a machine fault, and save a reproduction whenever an engine misbehaves. Our runner is trusted only after it agrees with fastchess on the same games.</p>
+<h3>Statistics</h3>
+<ul>
+<li><b>Paired openings with five-outcome (pentanomial) scoring.</b> With unbalanced books, plain win/draw/loss counting would need two to three times as many games.</li>
+<li><b>SPRT on normalized Elo,</b> written from Van den Bergh's papers. A trial implementation reproduces three live Stockfish test results to nine or more significant digits. Those become unit tests.</li>
+<li><b>Error rates are proven, not assumed.</b> Simulated matches must show about 5% false passes and 5% false failures. A quick simulation today landed within 9% of the predicted length, with pass rates of 4% and 94%.</li>
+<li><b>Bounds, book and time control are fixed before a test starts,</b> and every test is logged, failures included. Trying an idea five ways and keeping the best is how noise gets merged.</li>
+<li><b>A weekly match of the engine against itself,</b> at 1+0.01 and at 10+0.1, must come out at zero. If it does not, results since the last good one are suspect.</li>
+</ul>
+<h3>Opponents and openings</h3>
+<ul>
+<li><b>A ladder, because full Stockfish will beat us 100–0 at first</b> and teach us nothing. Stockfish 19 limited to 1,000, 10,000 and 100,000 nodes per move gives useful scores from the first week.</li>
+<li><b>Openings:</b> <code>UHO_Lichess_4852_v1</code> (2.6 million positions, CC0, built from Lichess data) for progress tests, a balanced book as a cross-check, and Chess960 openings monthly. Later we build our own from our own engine.</li>
+<li><b>Three time controls:</b> 1+0.01 to screen, 10+0.1 to confirm, 60+0.6 for the score against Stockfish.</li>
+</ul>
+<h3>Bounds by stage, for single patches at 10+0.1</h3>
+<p>For changes that cannot use the fast screen, and for confirming batches. At 1+0.01 every figure here is about 12 times shorter.</p>
+<div class="scroll"><table>
+<tr><th>Stage</th><th>Bounds (nElo)</th><th class="n">Games</th><th>Where</th></tr>
+<tr><td>Building the baseline</td><td>⟨0, 10⟩</td><td class="n">6,400–10,500</td><td>This machine, 3.4–5.6 h</td></tr>
+<tr><td>Strong engine</td><td>⟨0, 5⟩</td><td class="n">25,600–41,900</td><td>This machine, overnight to a day</td></tr>
+<tr><td>Chasing Stockfish</td><td>⟨0, 2⟩</td><td class="n">160,000–262,000</td><td>Only for a final claim. Rented cores, about $18–30 a test</td></tr>
+<tr><td>Simplification</td><td>⟨−5, 0⟩, tightening later</td><td class="n">25,600–41,900</td><td>This machine</td></tr>
+</table></div>
+</section>
+<section id="training">
+<h2>Training groundwork</h2>
+<p>The goal for now is a complete loop that works, using a small and boring net. Finding a great architecture is next session's job.</p>
+<h3>Data: our own games, starting from nothing</h3>
+<p>Self-play is the only source with no licence question over the finished weights. Leela's data is under ODbL, and nobody has settled what that means for a trained net. The popular Hugging Face sets mostly have no licence at all. It is a proven route: Hobbes, an MIT engine, documents going from a random net and 33 million positions to 40 billion.</p>
+<h3>Record whole games, throw nothing away</h3>
+<ul>
+<li>The start position and every move, with the raw score, static evaluation, depth, nodes and flags for each ply.</li>
+<li>The result and why the game ended, so adjudicated games can be left out later.</li>
+<li>Optional blocks for policy and win/draw/loss targets, which older readers can skip.</li>
+<li>A header with engine commit, net hash, seed, node limits and book, then independent checksummed chunks so interrupted cloud jobs lose nothing.</li>
+<li>Filtering happens at load time. That way we can relabel old games with a better net without replaying them.</li>
+</ul>
+<h3>Trainer</h3>
+<p>I suggest starting with a small PyTorch trainer, pinned with uv, fed by a loader written in Rust. It is the most flexible option for unusual architectures, and today's numbers show it is fast enough for early nets. Keep bullet as the speed reference; its core is MIT, though its main library also pulls in GPL and AGPL crates, which is fine for internal use and not for anything we ship. The feature-index code lives in one place, shared by engine and loader, so the two cannot disagree.</p>
+<p>The gate that matters: <b>engine and trainer agree on every one of a million positions,</b> bit for bit after quantisation. A silent mismatch here costs strength without ever failing a test.</p>
+</section>
+<section id="phases">
+<h2>Phases and gates</h2>
+<p>A phase is finished when its gate passes, not when its code exists. The lab (phase 3) depends only on opponent binaries, so it can be built alongside phases 1 and 2.</p>
+
+<div class="phase"><h3>0. Skeleton</h3><div class="cols"><div><h4>Build</h4><ul><li>Flake, toolchain and linker config, justfile, strict lints, CI</li><li>Workspace crates with their dependency rules enforced by a check</li><li><code>rage</code> starts, answers <code>uci</code>, exits cleanly</li></ul></div><div><h4>Gate</h4><ul><li><code>just check</code> passes from a clean clone with only Nix installed</li><li>The binary is static and has no interpreter</li></ul></div></div></div>
+
+<div class="phase"><h3>1. Rules</h3><div class="cols"><div><h4>Build</h4><ul><li>Position, legal move generation with staged captures and quiets, Chess960</li><li>Keys, repetition, 50-move rule, insufficient material, static exchange</li><li>FEN, UCI and SAN notation, the slow reference engine</li><li>A measured choice between copying and undoing positions</li></ul></div><div><h4>Gate</h4><ul><li>All perft vectors, standard and Chess960, including the <a href="#vectors">appendix</a></li><li>One billion random plies agree with the reference engine</li><li>No surviving mutants in rules code without a written reason</li><li>At least the prototype's speed: 75 Mnps making every move</li></ul></div></div></div>
+
+<div class="phase"><h3>2. Shell that cannot fall over</h3><div class="cols"><div><h4>Build</h4><ul><li>UCI parser, options, session states, time management</li><li>Thread pool, hash allocation, deadline watchdog</li><li>Panic hook and in-place restart, panic-path check on the binary</li></ul></div><div><h4>Gate</h4><ul><li>fastchess compliance check passes</li><li>10,000 games at 1+0.01 with a trivial evaluation: no crash, illegal move or time loss</li><li>Panics injected on purpose never lose a game</li><li>A night of session fuzzing is clean</li></ul></div></div></div>
+
+<div class="phase"><h3>3. Strength lab</h3><div class="cols"><div><h4>Build</h4><ul><li>SPRT and match statistics, test log, <code>just sprt</code></li><li>Pinned opponents and books, fetched by hash</li><li>The Stockfish node ladder, <code>just bench-compare</code></li><li>The fast loop: 1+0.01 screens, shared-game batches, nightly confirmation</li></ul></div><div><h4>Gate</h4><ul><li>Reference SPRT values reproduced</li><li>Simulated error rates within tolerance of 5%</li><li>A self-match of 20,000 fast games is centred on zero, within about ±5 nElo</li><li>A planted 2% slowdown is detected</li><li>A batch with planted good, bad and neutral changes is sorted correctly</li></ul></div></div></div>
+
+<div class="phase"><h3>4. Baseline search</h3><div class="cols"><div><h4>Build</h4><ul><li>Iterative deepening, principal variation search, quiescence, transposition table, move ordering, standard pruning and reductions</li><li>Simple material and piece-square evaluation as a stand-in</li><li>Lazy SMP, MultiPV, pondering, mate search</li><li>Run-time patch switches</li></ul></div><div><h4>Gate</h4><ul><li>Each feature passes its own ⟨0, 10⟩ test on the clock</li><li>Results at 1+0.01 and 10+0.1 compared on at least 20 features, so we know how far to trust the screen</li><li>At least 12× speed on 16 threads (Stockfish manages 13.9×)</li><li>Table and stop flag pass schedule exploration</li><li>Same node count every run on one thread</li></ul></div></div></div>
+
+<div class="phase"><h3>5. First net, end to end</h3><div class="cols"><div><h4>Build</h4><ul><li>Game record format, in-process data generation, loader, trainer, exporter</li><li>Accumulators, refresh cache, vector kernels at each CPU level</li></ul></div><div><h4>Gate</h4><ul><li>Trainer and engine agree on a million positions</li><li>Vector and scalar kernels are identical</li><li>The net beats the stand-in evaluation by SPRT</li><li>A second generation, trained on the first net's games, beats the first</li></ul></div></div></div>
+
+<div class="phase"><h3>6. Tablebases and books</h3><div class="cols"><div><h4>Build</h4><ul><li>Our own Syzygy probing code: win/draw/loss and distance-to-zero</li><li>Opening books in our own format; our own unbalanced test book</li></ul></div><div><h4>Gate</h4><ul><li>Agreement with Fathom (MIT) on every 3–5 man class and a large 6-man sample</li><li>Truncated or corrupt files are refused without a crash</li><li>No strength loss from probing at fast time controls</li></ul></div></div></div>
+
+<div class="phase"><h3>7. Hardening, then the frontier</h3><div class="cols"><div><h4>Build</h4><ul><li>Release builds for each CPU level, similarity scan, provenance review</li><li>A measured baseline: rating on the ladder, speed, scaling, time per phase</li></ul></div><div><h4>Gate</h4><ul><li>100,000 games with no crash, illegal move or time loss</li><li>24 hours on 32 threads with a large hash</li><li>A new net architecture can be tried by changing the net crate and trainer only</li></ul></div></div></div>
+<p>Phase 7's last gate is the real test of the foundations. If a new idea needs changes in the board or search code, the hooks are wrong and we fix them before the deep research starts.</p>
+</section>
+<section id="carbyne">
+<h2>What we need from carbyne</h2>
+<p>Nothing blocks a start. Entry point, arenas, huge pages, scoped threads with pinning, futexes, the vDSO clock, child processes, inline vectors, property tests and the schedule explorer all worked from an outside crate. These are the gaps, in the order they will hurt:</p>
+<div class="scroll"><table>
+<tr><th>Gap</th><th>Why the engine needs it</th><th>Phase</th><th>Size</th></tr>
+<tr><td>Panic hook with message and location, also called by <code>invariant!</code></td><td>Today a panic prints only <code>panic</code> and exits. No recovery, no diagnosis.</td><td>2</td><td>Small</td></tr>
+<tr><td>Blocking line reader; ignoring SIGPIPE</td><td>UCI input. A closed pipe currently kills the process.</td><td>2</td><td>Small</td></tr>
+<tr><td>Parallel prefault, and a way to see whether huge pages were granted</td><td>Large hash setup can stall for seconds</td><td>2</td><td>Medium</td></tr>
+<tr><td>CPU feature bits for VNNI, VBMI2, AVX512DQ and others, plus CPU family</td><td>Choosing kernels; avoiding PEXT on older AMD chips where it is slow</td><td>5</td><td>Small</td></tr>
+<tr><td>Fault handler on an alternate stack</td><td>Recovering from stack overflow or a tablebase read error</td><td>2, 6</td><td>Medium</td></tr>
+<tr><td>Read-only file mapping with access hints, <code>pread</code>, directory listing</td><td>Syzygy files, data loading</td><td>5, 6</td><td>Medium</td></tr>
+<tr><td>Child process affinity and limits; <code>poll</code></td><td>Our own match runner</td><td>7</td><td>Medium</td></tr>
+<tr><td>Reusable benchmark crate with statistics</td><td>Paired speed tests</td><td>3</td><td>Medium</td></tr>
+</table></div>
+<p>I would make these as separate changes in the carbyne repo, tested there, since they are useful beyond chess.</p>
+</section>
+<section id="risks">
+<h2>Risks</h2>
+<div class="scroll"><table>
+<tr><th>Risk</th><th>What we do about it</th></tr>
+<tr><td><b>Compute.</b> Stockfish tests on a volunteer fleet. We have 16 cores.</td><td>Screen in minutes, confirm in batches, and look for ideas worth 10 Elo or more instead of competing on 1 Elo patches.</td></tr>
+<tr><td><b>A fast screen that misleads.</b> Very short games can favour patches that hurt in long ones.</td><td>Longer games decide what stays, every night. A sample of rejected patches is rechecked to measure the screen itself.</td></tr>
+<tr><td><b>A moving target.</b> Stockfish keeps improving.</td><td>Measure against a pinned release, and re-pin at each new one.</td></tr>
+<tr><td><b>Licence contamination,</b> by you, me or a dataset.</td><td>The clean-room rules, own data only, and a similarity scan before release.</td></tr>
+<tr><td><b>A young base library.</b> carbyne is at 0.1.0.</td><td>Pin revisions, fix upstream, and keep its use in the engine narrow: memory, threads, clock, files.</td></tr>
+<tr><td><b>Fooling ourselves.</b> Noise, one-book overfitting, repeated tries.</td><td>Fixed bounds, a public test log, weekly self-matches, a second book.</td></tr>
+</table></div>
+</section>
+<section id="vectors">
+<h2>Appendix: hard positions for phase 1</h2>
+<p>Two independent MIT generators agree on nearly all of these, and today's prototype agrees with every count listed except the last, as explained above. The en passant position marked † is the one the MIT library gets wrong.</p>
+<details><summary>Show the 20 positions</summary>
+<div class="scroll"><table><tr><th>Position</th><th>What it tests</th><th>Legal move counts from depth 1</th></tr>
+<tr><td><code>8/5k2/8/2Pp4/2B5/1K6/8/8 w - d6 0 1</code></td><td>En passant gives check</td><td>15, 126, 1,928, 13,931, 206,379, 1,440,467</td></tr>
+<tr><td><code>8/8/8/8/k2Pp2Q/8/8/3K4 b - d3 0 1</code></td><td>En passant pinned along the rank</td><td>6, 136, 863, 20,471, 117,741, 2,822,114</td></tr>
+<tr><td><code>r3k2r/1b4bq/8/8/8/8/7B/R3K2R w KQkq - 0 1</code></td><td>Rights lost by rook capture</td><td>26, 1,141, 27,826, 1,274,206</td></tr>
+<tr><td><code>r3k2r/8/3Q4/8/8/5q2/8/R3K2R b KQkq - 0 1</code></td><td>Castling through attack</td><td>44, 1,494, 50,509, 1,720,476</td></tr>
+<tr><td><code>r3k2r/1P4P1/8/8/8/8/1p4p1/R3K2R w KQkq - 0 1</code></td><td>Promotion captures a castling rook</td><td>39, 1,007, 28,659, 764,007</td></tr>
+<tr><td><code>n1n5/PPPk4/8/8/8/8/4Kppp/5N1N b - - 0 1</code></td><td>Promotions</td><td>24, 496, 9,483, 182,838, 3,605,103</td></tr>
+<tr><td><code>2K2r2/4P3/8/8/8/8/8/3k4 w - - 0 1</code></td><td>Promoting out of check</td><td>11, 133, 1,442, 19,174, 266,199, 3,821,001</td></tr>
+<tr><td><code>8/8/2k5/5q2/5n2/8/5K2/8 b - - 0 1</code></td><td>Double check</td><td>37, 183, 6,559, 23,527</td></tr>
+<tr><td><code>R6R/3Q4/1Q4Q1/4Q3/2Q4Q/Q4Q2/pp1Q4/kBNN1KB1 w - - 0 1</code></td><td>218 moves</td><td>218, 99, 19,073, 85,043</td></tr>
+<tr><td><code>4k3/8/8/8/8/8/8/rR2K1N1 w B - 0 1</code></td><td>960: castling rook is pinned</td><td>11, 136, 2,219, 34,391, 639,721</td></tr>
+<tr><td><code>4k3/8/8/8/8/8/8/qR2K1R1 w GB - 0 1</code></td><td>960: same, by a queen</td><td>18, 321, 6,513, 138,331, 2,929,982</td></tr>
+<tr><td><code>r1k1N2R/pp1pbr2/3p4/P7/8/2P2n2/1PBP4/RK6 b a - 4 28</code></td><td>960: legal castling that cutechess refused</td><td>27, 820, 20,074, 612,061</td></tr>
+<tr><td><code>rk2Q3/1p4p1/1B6/4p3/p5p1/2Kp2P1/PP4P1/R7 b a - 0 34</code></td><td>960: checkmate that cutechess missed</td><td>0</td></tr>
+<tr><td><code>5k2/8/8/8/8/8/8/R5KR w HA - 0 1</code></td><td>960: king does not move when castling</td><td>25, 111, 3,049, 14,860, 428,316</td></tr>
+<tr><td><code>1rk1r3/P1P2P2/8/8/8/8/p1p2p2/1RK1R3 w EBeb - 0 1</code></td><td>960: promotions and castling</td><td>42, 1,195, 34,344, 907,482</td></tr>
+<tr><td><code>rn2k1r1/ppp1pp1p/3p2p1/5bn1/P7/2N2B2/1PPPPP2/2BNK1RR w Gga - 4 11</code></td><td>960: right belongs to the inner rook</td><td>33, 1,072, 35,141, 1,111,449</td></tr>
+<tr><td><code>rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RKRNNQBB w CAha - 0 1</code></td><td>Different starts for each side</td><td>20, 400, 9,014, 199,826, 4,972,550</td></tr>
+<tr><td><code>bqnrknbr/pppppppp/8/8/8/8/PPPPPPPP/RKNRBBNQ w DAhd - 0 1</code></td><td>Different starts for each side</td><td>20, 400, 8,958, 201,623, 4,946,404</td></tr>
+<tr><td><code>8/5bk1/8/2Pp4/8/1K6/8/8 w - d6 0 1</code></td><td>En passant uncovers a diagonal †</td><td>8, 104, 736, 9,287, 62,297, 824,064</td></tr>
+<tr><td><code>QQQQQQQQ/Q6Q/Q6Q/Q6Q/Q6Q/QQ5Q/ppQ4Q/kNQQQQQK w - - 0 1</code></td><td>263 moves, unreachable</td><td>263</td></tr>
+</table></div></details>
+</section>
+<section id="limits">
+<h2>Method and limits</h2>
+<ul>
+<li><b>Not tested:</b> crash recovery by re-execution, AVX2 intrinsics for the first dense layer (only the AVX-512 kernels were hand-written), multi-threaded search of our own, and anything on ARM or another x86 chip.</li>
+<li><b>The training figures</b> use synthetic data and no data loader. The calibration matches used very fast time controls (2.5+0.025, and 1+0.01 for the large self-match), so they check the harness and are not strength claims. Hours per test are scaled up from the 2.5+0.025 throughput, and agree with a short sample at 10+0.1.</li>
+<li><b>The fast-loop figures</b> come from one pair of engines that differ far more than two versions of ours will, and assume the gap at 10+0.1 matches the one measured at 2.5+0.025. The eight-patch case is simulated, the shared-game test used fixed nodes, and the gain from wider bounds is a calculation. The gates in phases 3 and 4 test these on our own engine.</li>
+<li><b>Cloud prices</b> were read on 21 December 2026 and move weekly.</li>
+<li><b>GPL source:</b> none was opened. The Stockfish archives contained source files; I extracted only the executables. Some documentation pages of GPL projects included short code snippets; nothing from them is used here.</li>
+<li><b>The prototype is disposable.</b> It lives in a temporary folder and is not in this repo. Phase 1 starts from a blank file.</li>
+</ul>
+<h3>Main sources</h3>
+<ul class="small">
+<li>Statistics: Van den Bergh, <a href="https://www.cantate.be/Fishtest/normalized_elo_practical.pdf">normalized Elo in practice</a>, <a href="https://www.cantate.be/Fishtest/sprta.pdf">SPRT duration</a>, <a href="https://www.cantate.be/Fishtest/accounting_identity.pdf">why pairs help</a></li>
+<li>Stockfish: <a href="https://github.com/official-stockfish/Stockfish/releases/tag/sf_19">version 19 release</a>, <a href="https://official-stockfish.github.io/docs/stockfish-wiki/Useful-data.html">useful data</a>, <a href="https://github.com/official-stockfish/books">opening books (CC0)</a></li>
+<li>Tournament rules: <a href="https://wiki.chessdom.org/Rules">TCEC rules</a>, <a href="https://wiki.chessdom.org/TCEC_NNUE_Guideline">TCEC NNUE guideline</a>, <a href="https://computerchess.org.uk/ccrl/">CCRL policy</a></li>
+<li>Training: <a href="https://github.com/jw1912/bullet">bullet</a>, <a href="https://github.com/kelseyde/hobbes-chess-engine/blob/main/network_history.txt">Hobbes network history</a>, <a href="https://storage.lczero.org/files/training_data/LICENSE.txt">Leela data licence</a>, <a href="https://github.com/cosmobobak/viriformat">viriformat</a></li>
+<li>Runner: <a href="https://github.com/Disservin/fastchess">fastchess</a>. Tablebases: <a href="https://github.com/jdart1/Fathom">Fathom</a>. Precedent: <a href="https://github.com/adamtwiss/incipit">Incipit</a></li>
+<li>Rules and protocol: <a href="https://www.shredderchess.com/download/div/uci.zip">UCI specification</a>, <a href="https://handbook.fide.com/chapter/E012023">FIDE Laws</a>, <a href="https://www.chessprogramming.org/Perft_Results">perft results</a>, <a href="https://github.com/schnitzi/rampart">rampart test cases (MIT)</a>, <a href="https://talkchess.com/viewtopic.php?p=935909">Syzygy format notes</a></li>
+</ul>
+
+</section>
+</main></div></body></html>
