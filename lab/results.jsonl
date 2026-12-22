@@ -140,3 +140,4 @@
 {"note":"sixteen more constants","change":"time_effort=1700","time":"","nodes":"","test":"0,5","nelo":-18.68,"margin":15.81,"elo":-11.99,"pairs":[41, 257, 391, 203, 36],"verdict":"rejected","faults":0,"replayed":0,"seconds":373}
 {"note":"sixteen more constants","change":"reduction_noisy=850","time":"","nodes":"","test":"0,5","nelo":3.78,"margin":10.84,"elo":2.38,"pairs":[71, 474, 864, 485, 79],"verdict":"undecided","faults":0,"replayed":0,"seconds":373}
 {"note":"sixteen more constants","change":"exchange_depth=10","time":"","nodes":"","test":"0,5","nelo":-6.59,"margin":10.84,"elo":-4.14,"pairs":[61, 531, 864, 428, 89],"verdict":"undecided","faults":0,"replayed":0,"seconds":373}
+{"note":"nightly: b7d8376 against 69cbed4","change":"new against old","time":"10+0.1","nodes":"","test":"0,5","nelo":582.73,"margin":33.96,"elo":321.81,"pairs":[0, 2, 7, 89, 103],"verdict":"accepted","faults":0,"replayed":0,"seconds":351}
