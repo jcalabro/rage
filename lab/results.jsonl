@@ -53,3 +53,5 @@
 {"note":"with 3 to 6-man tables against without","change":"new against old","time":"","nodes":"","test":"-8,0","nelo":8.57,"margin":10.95,"elo":5.21,"pairs":[56, 447, 887, 473, 72],"verdict":"accepted","seconds":367}
 {"note":"net four against three","change":"new against old","time":"","nodes":"","test":"0,8","nelo":82.74,"margin":27.30,"elo":54.63,"pairs":[6, 54, 116, 107, 28],"verdict":"accepted","seconds":61}
 {"note":"net four-b against three","change":"new against old","time":"","nodes":"","test":"0,8","nelo":-2.57,"margin":10.38,"elo":-1.78,"pairs":[135, 493, 923, 463, 139],"verdict":"rejected","seconds":400}
+{"note":"net four-c against four","change":"new against old","time":"","nodes":"","test":"0,8","nelo":48.84,"margin":21.43,"elo":33.12,"pairs":[19, 94, 205, 146, 41],"verdict":"accepted","seconds":98}
+{"note":"net four-d against four","change":"new against old","time":"","nodes":"","test":"0,8","nelo":22.66,"margin":14.52,"elo":15.96,"pairs":[55, 242, 442, 269, 92],"verdict":"accepted","seconds":211}
