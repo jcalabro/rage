@@ -56,7 +56,8 @@ switch() {
     prepare_net "$2"
     # Its last games are lost, a few seconds' worth for each thread.
     # The brackets keep it from finding this very command; a trainer also runs a rage-data.
-    at "$2" "pkill -f '[r]age-data generate'; true"
+    # Return only when the next one plays: a match that starts in between could not pause it.
+    at "$2" "pkill -f '[r]age-data generate'; for i in {1..20}; do sleep 1; pgrep -f '[r]age-data generate' > /dev/null && break; done"
     echo "$1 goes on with $name"
 }
 pull() {
