@@ -12,7 +12,9 @@ use rage_lab::{
     Verdict, Watchdog, compare_speed, describe_ending, flag, number, percent_busy, random_ending,
     run, simulate,
 };
-use rage_os::{Shelf, append_file, ignore_broken_pipes, lazy_map, load_tables, pause, read_file};
+use rage_os::{
+    Shelf, append_file, file_bytes, ignore_broken_pipes, lazy_map, load_tables, pause, read_file,
+};
 use rage_tb::Table;
 use rage_uci::parse_int;
 
@@ -219,6 +221,8 @@ fn play(args: ProcessArgs) -> Result<i32, &'static str> {
     let words = arena
         .alloc_zeroed::<AtomicU32>(pairs)
         .map_err(|_error| "not enough memory")?;
+    // Taken before the match, as somebody may build another engine during it.
+    let engines = [plan.new.path, plan.old.path].map(|path| fingerprint(args, path));
     let report = run(args, &plan, words).ok_or("the clock does not work")?;
 
     let count = plan.factors.iter().flatten().count();
@@ -257,7 +261,7 @@ fn play(args: ProcessArgs) -> Result<i32, &'static str> {
             say(format_args!("{line}"));
         }
         if let Some(path) = flag(args, b"--log", 0) {
-            log(args, path, name.as_str(), &report, k, spoiled)?;
+            log(args, path, name.as_str(), engines, &report, k, spoiled)?;
         }
     }
     say(format_args!(
@@ -303,11 +307,27 @@ fn await_quiet(percent: u64, patience: usize) -> Result<(), &'static str> {
     Err("something else is using the processors, so games on a clock would lie")
 }
 
+/// Says which engine it was, network included: the 64-bit FNV-1a hash of its file, or 0 if that
+/// cannot be read.
+fn fingerprint(args: ProcessArgs, path: &[u8]) -> u64 {
+    let hash = || {
+        let (bytes, page) = (file_bytes(path)?, args.page_size());
+        let mut map = lazy_map(bytes + 2 * page, page, false).ok()?;
+        let mut arena = map.arena();
+        let file = read_file(path, arena.alloc_zeroed::<u8>(bytes).ok()?)?;
+        Some(file.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+            (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+        }))
+    };
+    hash().unwrap_or(0)
+}
+
 /// Appends one line of JSON for each result.
 fn log(
     args: ProcessArgs,
     path: &[u8],
     name: &str,
+    [new, old]: [u64; 2],
     report: &Report,
     k: usize,
     spoiled: bool,
@@ -326,7 +346,7 @@ fn log(
     let mut line = Text::<2048>::new();
     writeln!(
         line,
-        "{{\"note\":\"{}\",\"change\":\"{name}\",\"time\":\"{}\",\"nodes\":\"{}\",\"test\":\"{}\",\"nelo\":{:.2},\"margin\":{:.2},\"elo\":{:.2},\"pairs\":{},\"verdict\":\"{}\",\"faults\":{},\"replayed\":{},\"seconds\":{}}}",
+        "{{\"note\":\"{}\",\"change\":\"{name}\",\"time\":\"{}\",\"nodes\":\"{}\",\"test\":\"{}\",\"nelo\":{:.2},\"margin\":{:.2},\"elo\":{:.2},\"pairs\":{},\"verdict\":\"{}\",\"faults\":{},\"replayed\":{},\"seconds\":{},\"new\":\"{new:016x}\",\"old\":\"{old:016x}\"}}",
         text(b"--note"),
         text(b"--time"),
         text(b"--nodes"),

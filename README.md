@@ -50,4 +50,8 @@ A new network is three commands, and needs a graphics card for the second one:
 RAGE_NET=$PWD/data/nets/third.net ./scripts/env.sh default just snapshot third
 ```
 
+[nets/README.md](nets/README.md) says what each network learned from and which recipes worked. For
+more games than one computer can play, `scripts/farm.sh` plays them on several at the lowest
+priority.
+
 Licensed under either of Apache-2.0 or MIT, at your option.
