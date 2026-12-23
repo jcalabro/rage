@@ -22,6 +22,23 @@ ended. `--trust` and the length of training matter more than anything else we tr
 | **r3-512** | those and games of `r2-512`: 1,088 million positions | 4,308 million, trust 0.9 | +19 ± 7 over `r2-t90-longer` at 10,000 nodes a move, **+111 ± 14 over `four-c` at 10+0.1** |
 | **r3-long** | the same games | 8,616 million, trust 0.9 | +14 ± 9 over `r3-512`; +10 ± 7 at 10,000 nodes a move. This is `rage.net` |
 
+## Against Stockfish 19
+
+One thread each, 800 games at 1+0.01 and 400 at 10+0.1. "Lopsided" is our usual book, in which one
+side starts with an advantage. The balanced openings are 1,000 positions after 8 random moves that
+our search calls equal, from
+`rage-data openings --low 0 --high 20 --plies 8 --nodes 100000 --seed 99 --count 1000`.
+
+| Net | Time | Openings | Elo |
+| --- | --- | --- | --- |
+| four-c | 1+0.01 | lopsided | −348 ± 23 |
+| r3-512 | 1+0.01 | lopsided | −270 ± 18 |
+| r3-long | 10+0.1 | lopsided | −235 ± 15 |
+| r3-long | 10+0.1 | balanced | −377 ± 36 |
+
+We are much further behind from balanced openings. At 10+0.1 we won no pair of games from either
+kind.
+
 ## What we learned
 
 - **Do not train for long on few games.** Positions of one game share its result, and the network
@@ -49,6 +66,7 @@ ended. `--trust` and the length of training matter more than anything else we tr
   | 768 neurons | +17 |
   | 768 neurons, 5 passes, trust 0.9 | +44 |
 
+  Trust 1.0 did not keep its small lead: on 1,088 million positions it was 7 ± 7 Elo worse than 0.9.
 - **More games help by themselves.** The same recipe and the same 4,308 million positions of training
   gave 19 ± 7 Elo more with 1,088 million different positions than with 430 million.
 - **A wider network plays better but slower.** With 5 passes and trust 0.9, 768 neurons beat 512 by
