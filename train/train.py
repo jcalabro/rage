@@ -60,7 +60,8 @@ def main() -> int:
         "--positions",
         type=float,
         default=200,
-        help="in millions; 1.5 to 3 times the data worked, 9 times learned games by heart",
+        help="in millions; 9 times the data was too much for 88 million positions, and 10 times"
+        " still better than 5 for 430 million",
     )
     parser.add_argument("--batch", type=int, default=16384)
     parser.add_argument(

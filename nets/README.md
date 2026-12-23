@@ -4,9 +4,9 @@
 to use another one. Every network comes from our own engine's games against itself; no outside
 positions or evaluations are used.
 
-Nets are named after their data. All were trained with `just train NAME FILES --trust 0.8`: each
-position's target is 80% what the search thought and 20% how the game ended. `--trust` and the
-length of training matter more than anything else we tried; see below.
+Nets are named after their data. They were trained with `just train NAME FILES --trust 0.8`, or 0.9
+where the table says so: each position's target is 80% what the search thought and 20% how the game
+ended. `--trust` and the length of training matter more than anything else we tried; see below.
 
 | Net | Learned from | Positions | Strength at 1+0.01 |
 | --- | --- | --- | --- |
@@ -15,17 +15,43 @@ length of training matter more than anything else we tried; see below.
 | two | 677,360 games of `first`, 60 million positions | 150 million | +154 ± 31 over t80-200, +332 ± 48 over `first` |
 | three | those and 256,000 games of t80 (22 million positions) | 200 million | +24 ± 12 over `two` |
 | **four** | those and 382,000 games of `two` (31 million positions) | 260 million | +55 ± 18 over `three` |
-| **four-c** | the same recipe once `two` had played 675,000 games (55 million positions) | 350 million | +26 ± 13 over `four`. This is `rage.net` |
+| **four-c** | the same recipe once `two` had played 675,000 games (55 million positions) | 350 million | +26 ± 13 over `four` |
+| r1-all | those, more games of `four` and the first of `four-c`: 233 million positions | 580 million | +57 ± 18 over `four-c` |
+| r2-512 | those and games of `r1-all`: 430 million positions | 1,077 million | +38 ± 16 over `r1-all` |
+| r2-t90-longer | the same games | 4,308 million, trust 0.9 | +39 ± 7 over `r2-512` at 10,000 nodes a move |
+| **r3-512** | those and games of `r2-512`: 1,088 million positions | 4,308 million, trust 0.9 | +19 ± 7 over `r2-t90-longer` at 10,000 nodes a move, **+111 ± 14 over `four-c` at 10+0.1**. This is `rage.net` |
 
 ## What we learned
 
 - **Do not train for long on few games.** Positions of one game share its result, and the network
   learns games by heart. `first` saw each position nine times; the same recipe with one and a half
   passes was 164 Elo stronger. A wider network memorises better and played worse for it.
-- **Trust the search, but not blindly.** 80% search score beat 60% by 23 ± 12 Elo and 90% by
-  25 ± 18. In turn 60% beat 40% by 70 ± 27 and 100% by 81 ± 30.
-- **Throw old games away.** Adding the piece-square evaluation's games to those of `first` cost
-  26 ± 20 Elo.
+- **Trust the search, but not blindly.** With 88 million positions, 80% search score beat 60% by
+  23 ± 12 Elo and 90% by 25 ± 18. In turn 60% beat 40% by 70 ± 27 and 100% by 81 ± 30.
+- **Throw the oldest games away.** Adding the piece-square evaluation's games to those of `first`
+  cost 26 ± 20 Elo. Games of our own older networks still helped, though: with them `r1-all` learned
+  from 233 million positions instead of 151 million and was 26 ± 13 Elo stronger.
+- **With more games, train longer and trust the search more.** The rules above come from small sets.
+  On 430 million positions, 6,000 games each against `r2-512` (2.5 passes, trust 0.8) at 10,000
+  nodes a move gave, all ± 7 Elo:
+
+  | Change | Elo |
+  | --- | --- |
+  | another seed | −2 |
+  | 1.25 passes | −24 |
+  | 5 passes | +15 |
+  | trust 0.7 | −13 |
+  | trust 0.9 | +14 |
+  | 5 passes, trust 0.9 | +21 |
+  | 5 passes, trust 1.0 | +27 |
+  | 10 passes, trust 0.9 | +39 |
+  | 768 neurons | +17 |
+  | 768 neurons, 5 passes, trust 0.9 | +44 |
+
+- **More games help by themselves.** The same recipe and the same 4,308 million positions of training
+  gave 19 ± 7 Elo more with 1,088 million different positions than with 430 million.
+- **A wider network plays better but slower.** With 5 passes and trust 0.9, 768 neurons beat 512 by
+  about 23 Elo at equal nodes. On the clock, at 1+0.01, nothing was left of it: −1 ± 6.
 - `just judge` predicts none of this reliably. It is good for finding overtraining, and games
   decide.
 - **Measure on a quiet machine, and only finished nets.** `four-c` was first measured at +33 ± 15
