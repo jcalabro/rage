@@ -20,7 +20,8 @@ ended. `--trust` and the length of training matter more than anything else we tr
 | r2-512 | those and games of `r1-all`: 430 million positions | 1,077 million | +38 ± 16 over `r1-all` |
 | r2-t90-longer | the same games | 4,308 million, trust 0.9 | +39 ± 7 over `r2-512` at 10,000 nodes a move |
 | **r3-512** | those and games of `r2-512`: 1,088 million positions | 4,308 million, trust 0.9 | +19 ± 7 over `r2-t90-longer` at 10,000 nodes a move, **+111 ± 14 over `four-c` at 10+0.1** |
-| **r3-long** | the same games | 8,616 million, trust 0.9 | +14 ± 9 over `r3-512`; +10 ± 7 at 10,000 nodes a move. This is `rage.net` |
+| **r3-long** | the same games | 8,616 million, trust 0.9 | +14 ± 9 over `r3-512`; +10 ± 7 at 10,000 nodes a move |
+| **r4-long** | those and games of `r2-t90-longer`, `r3-512` and `r3-long`: 2,204 million positions | 8,616 million, trust 0.9 | +10 ± 7 over `r3-long`; +8 ± 7 at 10,000 nodes a move. This is `rage.net` |
 
 ## Against Stockfish 19
 
@@ -68,7 +69,8 @@ kind.
 
   Trust 1.0 did not keep its small lead: on 1,088 million positions it was 7 ± 7 Elo worse than 0.9.
 - **More games help by themselves.** The same recipe and the same 4,308 million positions of training
-  gave 19 ± 7 Elo more with 1,088 million different positions than with 430 million.
+  gave 19 ± 7 Elo more with 1,088 million different positions than with 430 million. Doubling them
+  again, with 8,616 million positions of training for both, gave another 8 ± 7.
 - **A wider network plays better but slower.** With 5 passes and trust 0.9, 768 neurons beat 512 by
   about 23 Elo at equal nodes. On the clock, at 1+0.01, nothing was left of it: −1 ± 6.
 - `just judge` predicts none of this reliably. It is good for finding overtraining, and games
