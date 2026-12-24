@@ -22,7 +22,8 @@ ended. `--trust` and the length of training matter more than anything else we tr
 | **r3-512** | those and games of `r2-512`: 1,088 million positions | 4,308 million, trust 0.9 | +19 ± 7 over `r2-t90-longer` at 10,000 nodes a move, **+111 ± 14 over `four-c` at 10+0.1** |
 | **r3-long** | the same games | 8,616 million, trust 0.9 | +14 ± 9 over `r3-512`; +10 ± 7 at 10,000 nodes a move |
 | **r4-long** | those and games of `r2-t90-longer`, `r3-512` and `r3-long`: 2,204 million positions | 8,616 million, trust 0.9 | +10 ± 7 over `r3-long`; +8 ± 7 at 10,000 nodes a move; **+124 ± 14 over `four-c` at 10+0.1** |
-| **r4-longer** | the same games | 17,232 million, trust 0.9 | +9 ± 5 over `r4-long`; +8 ± 7 at 10,000 nodes a move. This is `rage.net` |
+| **r4-longer** | the same games | 17,232 million, trust 0.9 | +9 ± 5 over `r4-long`; +8 ± 7 at 10,000 nodes a move |
+| **r5-768** | those and games of `r4-long`: 3,046 million positions, 768 neurons instead of 512 | 17,232 million, trust 0.9 | +7 ± 5 over `r4-longer`; +27 ± 7 at 10,000 nodes a move; +14 ± 11 at 10+0.1. This is `rage.net` |
 
 ## Against Stockfish 19
 
@@ -39,9 +40,16 @@ our search calls equal, from
 | r3-long | 10+0.1 | balanced | −377 ± 36 |
 | r4-long | 10+0.1 | lopsided | −230 ± 15 |
 | r4-long | 10+0.1 | balanced | −352 ± 32 |
+| r5-768, faster code | 10+0.1 | lopsided | −230 ± 15 |
+| r5-768, faster code | 10+0.1 | balanced | −310 ± 31 |
 
-We are much further behind from balanced openings. At 10+0.1 we won no pair of games from either
-kind.
+We are much further behind from balanced openings. At 10+0.1 we have won one pair of games out of
+200 from those, and none from the lopsided ones.
+
+The last two rows also have code that searches 29 % more positions a second, worth 47 ± 7 Elo
+against ourselves at 1+0.01. Against Stockfish the lopsided openings show nothing of it: 160 of 200
+pairs ended even, most likely because each engine won the game it began with the advantage. The
+balanced ones suggest progress, 42 ± 45, but 400 games are too few to be sure.
 
 ## What we learned
 
@@ -78,7 +86,10 @@ kind.
   about 23 Elo at equal nodes. On the clock, at 1+0.01, nothing was left of it: −1 ± 6. With more
   games and longer training it begins to pay: with the data and training of `r4-long`, 768 neurons
   won 31 ± 7 at equal nodes and 10 ± 5 on the clock. That is as strong as `r4-longer` (+1 ± 5),
-  which trained twice as long.
+  which trained twice as long. Given both the longer training and 3,046 million positions, 768
+  neurons won 27 ± 7 at equal nodes against `r4-longer`, and 9 ± 5 on the clock. With the faster
+  code, where they cost about 10 % of the speed, it was 7 ± 5. Part of that is from the additional
+  games, so the width alone is worth less.
 - `just judge` predicts none of this reliably. It is good for finding overtraining, and games
   decide.
 - **Measure on a quiet machine, and only finished nets.** `four-c` was first measured at +33 ± 15

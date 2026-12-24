@@ -18,7 +18,7 @@ pub use file::{NETWORK_BYTES, Network, NetworkError, seal};
 pub use neural::{Neural, slow};
 
 /// Neurons of the first layer, for each side's view of the board.
-pub const HIDDEN: usize = 512;
+pub const HIDDEN: usize = 768;
 /// The last layer has its own weights for each of these ranges of piece counts.
 pub const OUTPUT_BUCKETS: usize = 8;
 /// The number that stands for 1.0 in the first layer.
