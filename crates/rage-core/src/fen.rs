@@ -1,8 +1,8 @@
 use core::fmt;
 
 use crate::{
-    Bitboard, Castling, Color, Ignore, Kind, Move, MoveKind, MoveList, Piece, Position, Square,
-    Text, Wing, zobrist,
+    Bitboard, Castling, Color, Kind, Move, MoveKind, MoveList, Piece, Position, Square, Text, Wing,
+    zobrist,
 };
 
 /// The standard starting position.
@@ -107,7 +107,7 @@ impl Position {
                     if file > 7 {
                         return Err(FenError::Board);
                     }
-                    self.put(piece, Square::at(file, rank), &mut Ignore);
+                    self.put(piece, Square::at(file, rank));
                     file += 1;
                 }
                 if file > 8 {

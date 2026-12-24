@@ -9,11 +9,16 @@ pub trait Evaluator {
     /// Starts over from a position.
     fn refresh(&mut self, position: &Position);
 
-    /// Follows a move. Passing the turn has an empty delta.
-    fn push(&mut self, before: &Position, delta: &MoveDelta, after: &Position);
+    /// Follows a move: whoever plays it has to write down here what it changes. Passing the turn
+    /// changes nothing.
+    fn push(&mut self) -> &mut MoveDelta;
 
     /// Takes the last move back.
     fn pop(&mut self);
+
+    /// Does the part of the work for [`Self::evaluate`] that is useful anyway, for this position or
+    /// for the ones after it.
+    fn prepare(&mut self, _: &Position) {}
 
     /// The value of the position reached, for the side to move.
     fn evaluate(&mut self, position: &Position) -> i32;
@@ -25,13 +30,18 @@ impl Evaluator for Neural<'_> {
     }
 
     #[inline]
-    fn push(&mut self, _: &Position, delta: &MoveDelta, after: &Position) {
-        self.push(delta, after);
+    fn push(&mut self) -> &mut MoveDelta {
+        self.push()
     }
 
     #[inline]
     fn pop(&mut self) {
         self.pop();
+    }
+
+    #[inline]
+    fn prepare(&mut self, position: &Position) {
+        self.prepare(position);
     }
 
     #[inline]

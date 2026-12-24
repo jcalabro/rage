@@ -164,13 +164,17 @@ impl Piece {
         }
     }
 
+    /// The piece as a number below 16.
+    #[must_use]
     #[inline]
-    pub(crate) const fn code(self) -> u8 {
+    pub const fn code(self) -> u8 {
         self.0
     }
 
+    /// The piece that [`Self::code`] gave this number.
+    #[must_use]
     #[inline]
-    pub(crate) const fn from_code(code: u8) -> Option<Self> {
+    pub const fn from_code(code: u8) -> Option<Self> {
         if code == Self::EMPTY {
             None
         } else {

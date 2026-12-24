@@ -27,7 +27,7 @@ pub use fen::{FenError, START_FEN};
 pub use history::KeyHistory;
 pub use movegen::{Counter, MoveList, MoveSink, Stage};
 pub use moves::{Move, MoveKind};
-pub use position::{Castling, Ignore, Observer, Position, Wing};
+pub use position::{Castling, Ignore, Observer, Placement, Position, Wing};
 pub use table::{Key, Table};
 pub use text::Text;
 pub use types::{Color, Kind, Piece, Square};

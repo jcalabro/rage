@@ -5,7 +5,7 @@
 use carbyne_sys::ProcessArgs;
 use rage_core::{MoveList, Position};
 use rage_nnue::features::{INPUTS, View};
-use rage_nnue::{HIDDEN, MoveDelta, NETWORK_BYTES, Network, NetworkError, Neural, seal, slow};
+use rage_nnue::{HIDDEN, NETWORK_BYTES, Network, NetworkError, Neural, seal, slow};
 use rage_testkit::{Outcome, Test, Tester, run};
 
 carbyne_sys::entry!(main);
@@ -86,13 +86,12 @@ fn fast_code_equals_the_definition(t: &Tester) -> Outcome {
             match choice {
                 Some(m) if !back => {
                     let mut after = position;
-                    let mut delta = MoveDelta::default();
+                    let delta = neural.push();
                     if !position.in_check() && rng.chance(1, 12) {
                         after = position.pass();
                     } else {
-                        after.make(*m, &mut delta);
+                        after.make(*m, delta);
                     }
-                    neural.push(&delta, &after);
                     ply += 1;
                     if let Some(slot) = line.get_mut(ply) {
                         *slot = after;
@@ -128,9 +127,9 @@ fn both_sides_see_the_same(t: &Tester) -> Outcome {
             for square in rage_core::Square::all() {
                 for kind in rage_core::Kind::ALL {
                     for owner in rage_core::Color::ALL {
-                        let one = view.input(rage_core::Piece::new(owner, kind), square);
-                        let other =
-                            swapped.input(rage_core::Piece::new(!owner, kind), square.flip_rank());
+                        let one = view.input_of(rage_core::Piece::new(owner, kind), square);
+                        let other = swapped
+                            .input_of(rage_core::Piece::new(!owner, kind), square.flip_rank());
                         t.ensure(one == other && one < INPUTS, format_args!("{one} {other}"))?;
                     }
                 }

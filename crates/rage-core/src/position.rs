@@ -99,8 +99,12 @@ static KEY_MASKS: Table<Piece, KeyMasks, 16> = {
 /// Sees every change that a move makes to the board, so that evaluation state can be kept up to
 /// date without the board knowing about it.
 pub trait Observer {
-    fn put(&mut self, piece: Piece, square: Square);
-    fn lift(&mut self, piece: Piece, square: Square);
+    /// The moving piece leaves `from` and is on `to` as another piece if it promotes.
+    fn go(&mut self, piece: Piece, from: Square, becomes: Piece, to: Square);
+    /// A captured piece leaves the board.
+    fn take(&mut self, piece: Piece, square: Square);
+    /// The rook goes too, when castling.
+    fn rook(&mut self, rook: Piece, from: Square, to: Square);
 }
 
 /// An observer that compiles to nothing.
@@ -109,9 +113,11 @@ pub struct Ignore;
 
 impl Observer for Ignore {
     #[inline]
-    fn put(&mut self, _: Piece, _: Square) {}
+    fn go(&mut self, _: Piece, _: Square, _: Piece, _: Square) {}
     #[inline]
-    fn lift(&mut self, _: Piece, _: Square) {}
+    fn take(&mut self, _: Piece, _: Square) {}
+    #[inline]
+    fn rook(&mut self, _: Piece, _: Square, _: Square) {}
 }
 
 /// A legal chess position.
@@ -365,24 +371,23 @@ impl Position {
     }
 
     #[inline]
-    pub(crate) fn put<O: Observer>(&mut self, piece: Piece, square: Square, observer: &mut O) {
-        self.toggle(piece, square);
+    pub(crate) fn put(&mut self, piece: Piece, square: Square) {
+        self.toggle(piece, square.bit(), zobrist::piece(piece, square));
         self.mailbox[square] = piece.code();
-        observer.put(piece, square);
     }
 
+    /// Moves a piece as far as the sets and keys are concerned.
     #[inline]
-    fn lift<O: Observer>(&mut self, piece: Piece, square: Square, observer: &mut O) {
-        self.toggle(piece, square);
-        self.mailbox[square] = Piece::EMPTY;
-        observer.lift(piece, square);
+    fn slide(&mut self, piece: Piece, from: Square, to: Square) {
+        let key = zobrist::piece(piece, from) ^ zobrist::piece(piece, to);
+        self.toggle(piece, from.bit() ^ to.bit(), key);
     }
 
+    /// Puts a piece on squares or takes it off them; `key` is the sum of their random numbers.
     #[inline]
-    fn toggle(&mut self, piece: Piece, square: Square) {
-        self.kinds[piece.kind()] ^= square.bit();
-        self.colors[piece.color()] ^= square.bit();
-        let key = zobrist::piece(piece, square);
+    fn toggle(&mut self, piece: Piece, squares: Bitboard, key: u64) {
+        self.kinds[piece.kind()] ^= squares;
+        self.colors[piece.color()] ^= squares;
         self.key ^= key;
         // Branching on the kind of piece here would be unpredictable, so select with masks.
         let masks = &KEY_MASKS[piece];
@@ -420,19 +425,7 @@ impl Position {
         self.fullmoves = self.fullmoves.saturating_add(us as u32);
 
         if m.kind() == MoveKind::Castle {
-            let wing = if to.file() > from.file() {
-                Wing::King
-            } else {
-                Wing::Queen
-            };
-            let (king_file, rook_file) = wing.goal_files();
-            let rook = Piece::new(us, Kind::Rook);
-            let king_to = Square::at(king_file, from.rank());
-            let rook_to = Square::at(rook_file, from.rank());
-            self.lift(piece, from, observer);
-            self.lift(rook, to, observer);
-            self.put(piece, king_to, observer);
-            self.put(rook, rook_to, observer);
+            self.castle(piece, from, to, observer);
         } else {
             let victim_square = if m.kind() == MoveKind::EnPassant {
                 to.ahead(!us)
@@ -440,13 +433,25 @@ impl Position {
                 to
             };
             if let Some(victim) = self.piece_on(victim_square) {
-                self.lift(victim, victim_square, observer);
+                let key = zobrist::piece(victim, victim_square);
+                self.toggle(victim, victim_square.bit(), key);
+                self.mailbox[victim_square] = Piece::EMPTY;
+                observer.take(victim, victim_square);
                 self.halfmoves = 0;
                 self.repeatable = 0;
             }
-            let placed = m.promotion().map_or(piece, |kind| Piece::new(us, kind));
-            self.lift(piece, from, observer);
-            self.put(placed, to, observer);
+            let placed = if let Some(kind) = m.promotion() {
+                let placed = Piece::new(us, kind);
+                self.toggle(piece, from.bit(), zobrist::piece(piece, from));
+                self.toggle(placed, to.bit(), zobrist::piece(placed, to));
+                placed
+            } else {
+                self.slide(piece, from, to);
+                piece
+            };
+            self.mailbox[from] = Piece::EMPTY;
+            self.mailbox[to] = placed.code();
+            observer.go(piece, from, placed, to);
             if piece.kind() == Kind::Pawn {
                 self.halfmoves = 0;
                 self.repeatable = 0;
@@ -462,6 +467,46 @@ impl Position {
         if piece.kind() == Kind::Pawn && from.number() ^ to.number() == 16 {
             self.offer_en_passant(from.ahead(us));
         }
+    }
+
+    /// The king on `from` castles with the rook on `to`. In Chess960 either may already be where it
+    /// is going.
+    #[cold]
+    #[inline(never)]
+    fn castle<O: Observer>(&mut self, king: Piece, from: Square, to: Square, observer: &mut O) {
+        let wing = if to.file() > from.file() {
+            Wing::King
+        } else {
+            Wing::Queen
+        };
+        let (king_file, rook_file) = wing.goal_files();
+        let rook = Piece::new(self.turn, Kind::Rook);
+        let king_to = Square::at(king_file, from.rank());
+        let rook_to = Square::at(rook_file, from.rank());
+        self.slide(king, from, king_to);
+        self.slide(rook, to, rook_to);
+        self.mailbox[from] = Piece::EMPTY;
+        self.mailbox[to] = Piece::EMPTY;
+        self.mailbox[king_to] = king.code();
+        self.mailbox[rook_to] = rook.code();
+        observer.go(king, from, king, king_to);
+        observer.rook(rook, to, rook_to);
+    }
+
+    /// The key of the position after a move, as far as it can be told in a few steps. It is wrong
+    /// for special moves and when castling or en passant changes, but good enough to have the
+    /// memory for that position fetched ahead of time.
+    #[must_use]
+    #[inline]
+    pub fn likely_key_after(&self, m: Move) -> u64 {
+        let (from, to) = (m.from(), m.to());
+        let piece = self.mailbox[from];
+        self.key
+            ^ zobrist::occupant(piece, from)
+            ^ zobrist::occupant(piece, to)
+            ^ zobrist::occupant(self.mailbox[to], to)
+            ^ zobrist::en_passant(self.en_passant)
+            ^ zobrist::side(Color::Black)
     }
 
     /// Passes the turn. Only legal when not in check.
@@ -585,7 +630,7 @@ impl Position {
         };
         for square in Square::all() {
             if let Some(piece) = self.piece_on(square) {
-                fresh.put(piece, square, &mut Ignore);
+                fresh.put(piece, square);
             }
         }
         fresh.key ^= zobrist::castling(self.castling) ^ zobrist::side(self.turn);
@@ -595,5 +640,50 @@ impl Position {
             fresh.offer_en_passant(square);
         }
         fresh
+    }
+}
+
+/// Which piece stands where, and nothing else about a position.
+#[derive(Debug, Clone, Copy)]
+pub struct Placement {
+    kinds: Table<Kind, Bitboard, 8>,
+    white: Bitboard,
+    mailbox: Table<Square, u8, 64>,
+}
+
+impl Placement {
+    pub const EMPTY: Self = Self {
+        kinds: Table::new([Bitboard::EMPTY; 8]),
+        white: Bitboard::EMPTY,
+        mailbox: Table::new([Piece::EMPTY; 64]),
+    };
+
+    #[must_use]
+    #[inline]
+    pub fn piece_on(&self, square: Square) -> Option<Piece> {
+        Piece::from_code(self.mailbox[square])
+    }
+}
+
+impl Position {
+    #[must_use]
+    #[inline]
+    pub const fn placement(&self) -> Placement {
+        let [white, _] = *self.colors.as_array();
+        Placement {
+            kinds: self.kinds,
+            white,
+            mailbox: self.mailbox,
+        }
+    }
+
+    /// The squares that have another piece on them than they had, or none, or have one now.
+    #[must_use]
+    #[inline]
+    pub fn changed_since(&self, old: &Placement) -> Bitboard {
+        let kinds = self.kinds.as_array().iter().zip(old.kinds.as_array());
+        kinds.fold(self.colors[Color::White] ^ old.white, |seen, (new, old)| {
+            seen | (*new ^ *old)
+        })
     }
 }

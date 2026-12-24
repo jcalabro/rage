@@ -10,7 +10,7 @@ use core::fmt::Write as _;
 
 use carbyne_sys::ProcessArgs;
 use rage_core::{
-    Bitboard, Color, FenError, KeyHistory, Kind, Move, MoveKind, MoveList, MoveSink as _, Observer,
+    Bitboard, Color, FenError, KeyHistory, Kind, Move, MoveKind, MoveList, MoveSink, Observer,
     Piece, Position, Square, Stage, Table, Text, attacks, perft,
 };
 use rage_testkit::positions::{COUNTS, TOO_MANY_QUEENS};
@@ -38,6 +38,10 @@ fn main(args: ProcessArgs) -> i32 {
             every_move_code_is_judged_correctly,
             stages_split_the_moves,
             observers_see_every_change,
+            knowing_the_danger_changes_nothing,
+            likely_keys_are_right_for_plain_moves,
+            nobody_answers_on_safe_squares,
+            changed_squares_are_found,
             notation_round_trips,
             san_examples,
             bad_fens_are_refused,
@@ -405,11 +409,21 @@ fn stages_split_the_moves(t: &Tester) -> Outcome {
 struct Mirror(Table<Square, Option<Piece>, 64>);
 
 impl Observer for Mirror {
-    fn put(&mut self, piece: Piece, square: Square) {
-        self.0[square] = Some(piece);
+    fn go(&mut self, piece: Piece, from: Square, becomes: Piece, to: Square) {
+        assert!(self.0[from] == Some(piece), "no such piece");
+        self.0[from] = None;
+        self.0[to] = Some(becomes);
     }
-    fn lift(&mut self, _: Piece, square: Square) {
+    fn take(&mut self, piece: Piece, square: Square) {
+        assert!(self.0[square] == Some(piece), "no such piece");
         self.0[square] = None;
+    }
+    // In Chess960 the king may have gone to where the rook was, or be where the rook goes.
+    fn rook(&mut self, rook: Piece, from: Square, to: Square) {
+        if self.0[from] == Some(rook) {
+            self.0[from] = None;
+        }
+        self.0[to] = Some(rook);
     }
 }
 
@@ -426,6 +440,83 @@ fn observers_see_every_change(t: &Tester) -> Outcome {
                 Square::all().all(|s| mirror.0[s] == next.piece_on(s)),
                 format_args!("{}: {m:?} was not fully observed", position.fen()),
             )?;
+        }
+        Ok(())
+    })
+}
+
+/// Collects moves for somebody who knows what the opponent attacks.
+struct Informed(MoveList, Bitboard);
+
+impl MoveSink for Informed {
+    fn push(&mut self, m: Move) {
+        self.0.push(m);
+    }
+    fn danger(&self) -> Option<Bitboard> {
+        Some(self.1)
+    }
+}
+
+fn knowing_the_danger_changes_nothing(t: &Tester) -> Outcome {
+    visit(t, 200, 100, |_, position, legal| {
+        let danger = position.attacked_by(!position.turn(), position.occupied());
+        let mut informed = Informed(MoveList::new(), danger);
+        position.generate(Stage::All, &mut informed);
+        t.ensure(
+            informed.0.as_slice() == legal.as_slice(),
+            format_args!("{}: other moves", position.fen()),
+        )
+    })
+}
+
+fn likely_keys_are_right_for_plain_moves(t: &Tester) -> Outcome {
+    visit(t, 200, 100, |_, position, legal| {
+        for m in legal.as_slice() {
+            let next = position.play(*m);
+            let plain = m.is_normal()
+                && next.castling() == position.castling()
+                && next.en_passant().is_none();
+            t.ensure(
+                !plain || position.likely_key_after(*m) == next.key(),
+                format_args!("{}: {m:?} leads to another key", position.fen()),
+            )?;
+        }
+        Ok(())
+    })
+}
+
+/// The search takes the outcome of these exchanges for granted.
+fn nobody_answers_on_safe_squares(t: &Tester) -> Outcome {
+    visit(t, 200, 100, |rng, position, legal| {
+        let threats = position.attacked_by(!position.turn(), position.occupied());
+        for m in legal.as_slice() {
+            if !m.is_normal() || threats.has(m.from()) || threats.has(m.to()) {
+                continue;
+            }
+            let threshold = -rng.range_u32(1000).cast_signed();
+            t.ensure(
+                position.exchange_gains(*m, 0) && position.exchange_gains(*m, threshold),
+                format_args!("{}: {m:?} loses something", position.fen()),
+            )?;
+        }
+        Ok(())
+    })
+}
+
+fn changed_squares_are_found(t: &Tester) -> Outcome {
+    let mut old = Position::start();
+    visit(t, 100, 60, |rng, position, _| {
+        let placement = old.placement();
+        let changed = position.changed_since(&placement);
+        for s in Square::all() {
+            t.ensure(
+                placement.piece_on(s) == old.piece_on(s)
+                    && changed.has(s) == (old.piece_on(s) != position.piece_on(s)),
+                format_args!("{s} from {} to {}", old.fen(), position.fen()),
+            )?;
+        }
+        if rng.chance(1, 3) {
+            old = *position;
         }
         Ok(())
     })

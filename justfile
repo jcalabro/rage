@@ -63,11 +63,24 @@ release:
 
 # Compare the network's fast code with its definition, built for each level of processor
 test-levels scale="20":
-    for level in x86-64 x86-64-v2 x86-64-v3 x86-64-avx512; do \
-        echo "$level"; \
-        CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="$({{env}} python3 scripts/rustflags.py $level)" RAGE_SCALE={{scale}} \
-        {{env}} cargo test -q -p rage-nnue --profile armed --target-dir target/levels-$level 2>&1 | grep -E "passed|FAIL|^error" || exit 1; \
+    #!/usr/bin/env bash
+    set -uo pipefail
+    # All levels at once, each with its own folder and a share of the processor.
+    parts=()
+    for level in x86-64 x86-64-v2 x86-64-v3 x86-64-avx512; do
+        (
+            flags=$({{env}} python3 scripts/rustflags.py $level) || { echo "$level: no such level"; exit 1; }
+            export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="$flags" RAGE_SCALE={{scale}}
+            {{env}} cargo test -q -j 6 -p rage-nnue --profile armed --target-dir target/levels-$level > target/levels-$level.log 2>&1
+            code=$?
+            echo "$level: $(grep -E " passed, |FAIL|^error" target/levels-$level.log)"
+            exit $code
+        ) &
+        parts+=($!)
     done
+    failed=0
+    for part in "${parts[@]}"; do wait "$part" || failed=1; done
+    exit $failed
 
 # Compare our source with other engines. Prints scores only: nobody may read the others' code
 similarity:

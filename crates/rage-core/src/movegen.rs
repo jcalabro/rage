@@ -15,6 +15,13 @@ pub enum Stage {
 pub trait MoveSink {
     fn push(&mut self, m: Move);
 
+    /// Every square that the side not to move attacks, if the receiver happens to know. That
+    /// saves working it out for the king's moves.
+    #[inline]
+    fn danger(&self) -> Option<Bitboard> {
+        None
+    }
+
     /// Receives ordinary moves of one piece to many squares.
     #[inline]
     fn push_all(&mut self, from: Square, targets: Bitboard) {
@@ -167,7 +174,12 @@ impl Position {
         if steps.is_empty() && !castling {
             return;
         }
-        let danger = self.attacked_by(!us, self.occupied() ^ king.bit());
+        // A king in check must not step back along the line of the check, so it cannot count as a
+        // blocker. Otherwise no line reaches it and it makes no difference.
+        let danger = match sink.danger() {
+            Some(danger) if self.checkers.is_empty() => danger,
+            _ => self.attacked_by(!us, self.occupied() ^ king.bit()),
+        };
         sink.push_all(king, steps & !danger);
         if castling {
             for wing in Wing::ALL {

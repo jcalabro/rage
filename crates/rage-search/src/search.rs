@@ -4,9 +4,9 @@ use rage_core::{Bitboard, Move, MoveList, Position, Table};
 use rage_nnue::MoveDelta;
 
 use crate::evaluator::Evaluator;
-use crate::histories::{LIMIT, piece_to};
+use crate::histories::{LIMIT, QuietContext, piece_to};
 use crate::params as p;
-use crate::picker::{Picker, QuietContext};
+use crate::picker::Picker;
 use crate::score::{
     DRAW, INFINITE, MAX_EVAL, MAX_PLY, NO_SCORE, TABLEBASE_WIN, from_table, is_decisive, is_loss,
     is_win, mated_at,
@@ -225,11 +225,8 @@ impl<'s, 'w, 'm, E: Evaluator, H: Host> Search<'s, 'w, 'm, E, H> {
         let frame = self.frame_mut(ply);
         frame.moved = moved;
         frame.passed = false;
-        let mut delta = MoveDelta::default();
-        next.make(m, &mut delta);
-        self.shared.table.prefetch(next.key());
+        next.make(m, self.worker.eval.push());
         self.worker.keys.push(position);
-        self.worker.eval.push(position, &delta, next);
     }
 
     #[inline]
@@ -307,6 +304,9 @@ impl<'s, 'w, 'm, E: Evaluator, H: Host> Search<'s, 'w, 'm, E, H> {
         let is_singular_test = excluded.is_some();
         let us = position.turn();
         let in_check = position.in_check();
+        // The table's answer may still be on its way from memory. Most of the time it settles
+        // nothing, so better do now what comes next.
+        self.worker.eval.prepare(position);
         let hit = if is_singular_test {
             None
         } else {
@@ -317,6 +317,11 @@ impl<'s, 'w, 'm, E: Evaluator, H: Host> Search<'s, 'w, 'm, E, H> {
             Some(entry) if p::use_hash_move() != 0 => entry.best,
             _ => Move::NONE,
         };
+        if depth > 1 && hash_move.is_some() {
+            self.shared
+                .table
+                .prefetch(position.likely_key_after(hash_move));
+        }
         let on_pv = PV || hit.is_some_and(|e| e.on_pv);
         if !PV
             && p::use_hash_cutoffs() != 0
@@ -473,9 +478,7 @@ impl<'s, 'w, 'm, E: Evaluator, H: Host> Search<'s, 'w, 'm, E, H> {
             frame.passed = true;
             self.claim_stack(ply, self.stack_base(ply));
             self.worker.keys.push(position);
-            self.worker
-                .eval
-                .push(position, &MoveDelta::default(), &next);
+            let _: &mut MoveDelta = self.worker.eval.push();
             let score = -self.node::<false>(&next, -beta, 1 - beta, depth - less, ply + 1, false);
             self.leave();
             if self.halted {
@@ -563,9 +566,10 @@ impl<E: Evaluator, H: Host> Search<'_, '_, '_, E, H> {
         let is_root = ply == 0;
         let context = QuietContext {
             threats: node.threats,
+            knows_threats: true,
             earlier: self.earlier(ply),
         };
-        let mut picker = Picker::new(self.stack_base(ply), node.hash_move, 0, true);
+        let mut picker = Picker::new(self.stack_base(ply), node.hash_move, true);
         let mut best = -INFINITE;
         let mut best_move = Move::NONE;
         let mut count = 0;
@@ -583,13 +587,16 @@ impl<E: Evaluator, H: Host> Search<'_, '_, '_, E, H> {
                 continue;
             }
             count += 1;
+            // The sooner the memory knows what we will ask for, the less we wait. Below depth two
+            // the next position goes straight to the captures, which do not use the table.
+            if depth > 1 {
+                self.shared.table.prefetch(position.likely_key_after(m));
+            }
             let noisy = position.is_noisy(m);
             let history = if noisy {
                 self.worker.histories.capture_score(position, m)
             } else {
-                self.worker
-                    .histories
-                    .quiet_score(position, m, context.threats, &context.earlier)
+                self.worker.histories.quiet_score(position, m, &context)
             };
             let mut reduction = reduction(depth, count);
 
@@ -605,6 +612,7 @@ impl<E: Evaluator, H: Host> Search<'_, '_, '_, E, H> {
                 };
                 if p::use_exchange() != 0
                     && depth <= p::exchange_depth()
+                    && !context.is_unanswered(m)
                     && !position.exchange_gains(m, -margin)
                 {
                     continue;
@@ -694,7 +702,7 @@ impl<E: Evaluator, H: Host> Search<'_, '_, '_, E, H> {
             };
         }
         if best >= beta {
-            self.learn(node, best_move, &quiets, &noisies, &context.earlier);
+            self.learn(node, best_move, &quiets, &noisies, &context);
         }
         if !node.excluded.is_some() {
             self.remember::<PV>(node, best, best_move);
@@ -771,7 +779,7 @@ impl<E: Evaluator, H: Host> Search<'_, '_, '_, E, H> {
         best: Move,
         quiets: &Tried,
         noisies: &Tried,
-        earlier: &[usize; 3],
+        context: &QuietContext,
     ) {
         let position = node.position;
         let bonus =
@@ -780,9 +788,9 @@ impl<E: Evaluator, H: Host> Search<'_, '_, '_, E, H> {
         if position.is_noisy(best) {
             histories.update_capture(position, best, bonus);
         } else {
-            histories.update_quiet(position, best, node.threats, earlier, bonus);
+            histories.update_quiet(position, best, context, bonus);
             for m in quiets.as_slice() {
-                histories.update_quiet(position, *m, node.threats, earlier, -bonus);
+                histories.update_quiet(position, *m, context, -bonus);
             }
         }
         for m in noisies.as_slice() {
@@ -871,9 +879,15 @@ impl<E: Evaluator, H: Host> Search<'_, '_, '_, E, H> {
             alpha = alpha.max(best);
         }
 
-        let mut picker = Picker::new(base, Move::NONE, 0, in_check);
+        let every = in_check || p::use_quiescence_exchange() == 0;
+        let mut picker = if every {
+            Picker::new(base, Move::NONE, in_check)
+        } else {
+            Picker::gains(base)
+        };
         let context = QuietContext {
             threats: Bitboard::EMPTY,
+            knows_threats: false,
             earlier: self.earlier(ply),
         };
         while let Some(m) = picker.next(
@@ -882,12 +896,12 @@ impl<E: Evaluator, H: Host> Search<'_, '_, '_, E, H> {
             &self.worker.histories,
             &context,
         ) {
-            if !is_loss(best) {
+            if in_check && !is_loss(best) {
                 if p::use_quiescence_exchange() != 0 && !position.exchange_gains(m, 0) {
                     continue;
                 }
                 // One way out of check is enough to know it is not mate.
-                if in_check && !position.is_noisy(m) {
+                if !position.is_noisy(m) {
                     picker.skip_quiets();
                 }
             }

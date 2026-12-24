@@ -557,10 +557,8 @@ fn evaluation_follows_moves(t: &Tester) -> Outcome {
                 break;
             }
             let m = moves.as_slice()[rng.range_usize(count)];
-            let mut delta = MoveDelta::default();
             let mut next = position;
-            next.make(m, &mut delta);
-            running.push(&position, &delta, &next);
+            next.make(m, running.push());
             position = next;
             len += 1;
             let mut fresh = Classic::new();
@@ -591,7 +589,7 @@ fn evaluation_is_symmetric(t: &Tester) -> Outcome {
     eval.refresh(&start);
     let white = eval.evaluate(&start);
     let passed = start.pass();
-    eval.push(&start, &MoveDelta::default(), &passed);
+    let _: &mut MoveDelta = eval.push();
     t.same(
         &eval.evaluate(&passed),
         &white,
@@ -599,13 +597,11 @@ fn evaluation_is_symmetric(t: &Tester) -> Outcome {
     )?;
     t.ensure(!is_decisive(white), format_args!("not decisive"))?;
     t.ensure(start.turn() == Color::White, format_args!("white starts"))?;
-    let mut delta = MoveDelta::default();
-    delta.put(
-        rage_core::Piece::new(Color::White, rage_core::Kind::Queen),
-        rage_core::Square::at(3, 3),
-    );
     eval.refresh(&start);
-    eval.push(&start, &delta, &start);
+    eval.push().take(
+        rage_core::Piece::new(Color::Black, rage_core::Kind::Queen),
+        rage_core::Square::at(3, 7),
+    );
     t.ensure(
         eval.evaluate(&start) > white + 500,
         format_args!("a queen is worth something"),

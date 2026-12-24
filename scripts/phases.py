@@ -15,7 +15,10 @@ PARTS = {
         "rage_nnue::neural::Neural>::catch_up"
     ],
     "network: last layer": ["rage_nnue::kernel::activate"],
-    "choose the next move: generate": ["rage_search::picker::Picker>::generate"],
+    "choose the next move: generate and score": [
+        "rage_search::picker::Picker>::make_noisy",
+        "rage_search::picker::Picker>::make_quiet",
+    ],
     "choose the next move: order and test": ["rage_search::picker::Picker>::next"],
     "make a move": ["rage_core::position::Position>::make"],
     "hash table": [
@@ -60,7 +63,7 @@ def main() -> int:
 
     shares = {part: share(names) for part, names in PARTS.items()}
     shares["choose the next move: order and test"] -= shares[
-        "choose the next move: generate"
+        "choose the next move: generate and score"
     ]
     shares["everything else in the search"] = 100 - sum(shares.values())
     for part, percent in sorted(shares.items(), key=lambda p: -p[1]):

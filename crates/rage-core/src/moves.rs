@@ -79,6 +79,13 @@ impl Move {
         }
     }
 
+    /// Whether this is neither castling, en passant nor a promotion.
+    #[must_use]
+    #[inline]
+    pub const fn is_normal(self) -> bool {
+        self.0 >> 12 == 0
+    }
+
     /// The piece a pawn becomes, if this is a promotion.
     #[must_use]
     #[inline]

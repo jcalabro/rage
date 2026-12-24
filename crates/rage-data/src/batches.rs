@@ -24,7 +24,7 @@ fn inputs(position: &Position, color: Color, to: &mut [u8]) {
     for place in places {
         let input = on
             .next()
-            .and_then(|square: Square| Some(view.input(position.piece_on(square)?, square)))
+            .and_then(|square: Square| Some(view.input_of(position.piece_on(square)?, square)))
             .unwrap_or(INPUTS);
         *place = u16::try_from(input).unwrap_or(u16::MAX).to_le_bytes();
     }

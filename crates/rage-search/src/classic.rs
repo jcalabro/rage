@@ -14,13 +14,20 @@ struct Pair {
     phase: i32,
 }
 
+/// A position's sums, except for the move that led to it.
+#[derive(Debug, Clone, Copy)]
+struct Step {
+    before: Pair,
+    delta: MoveDelta,
+}
+
 /// A simple evaluation: material and where pieces stand, blended from middlegame to endgame.
 ///
 /// It stands in until there is a network. The numbers come from formulas about the centre,
 /// advancement and king safety, not from any other engine's tables.
 #[derive(Debug, Clone, Copy)]
 pub struct Classic {
-    stack: Table<usize, Pair, 256>,
+    stack: Table<usize, Step, 256>,
     ply: usize,
 }
 
@@ -101,14 +108,32 @@ impl Classic {
     pub const fn new() -> Self {
         Self {
             stack: Table::new(
-                [Pair {
-                    middle: 0,
-                    end: 0,
-                    phase: 0,
+                [Step {
+                    before: Pair {
+                        middle: 0,
+                        end: 0,
+                        phase: 0,
+                    },
+                    delta: MoveDelta::NONE,
                 }; 256],
             ),
             ply: 0,
         }
+    }
+
+    /// The sums of the position reached.
+    fn total(&self) -> Pair {
+        let Step {
+            before: mut total,
+            delta,
+        } = self.stack[self.ply];
+        for (piece, square) in delta.lifted() {
+            total.remove(piece, square);
+        }
+        for (piece, square) in delta.put() {
+            total.add(piece, square);
+        }
+        total
     }
 }
 
@@ -145,20 +170,22 @@ impl Evaluator for Classic {
                 total.add(piece, square);
             }
         }
-        self.stack[0] = total;
+        self.stack[0] = Step {
+            before: total,
+            delta: MoveDelta::NONE,
+        };
     }
 
     #[inline]
-    fn push(&mut self, _: &Position, delta: &MoveDelta, _: &Position) {
-        let mut total = self.stack[self.ply];
-        for (piece, square) in delta.lifted.into_iter().flatten() {
-            total.remove(piece, square);
-        }
-        for (piece, square) in delta.put.into_iter().flatten() {
-            total.add(piece, square);
-        }
+    fn push(&mut self) -> &mut MoveDelta {
+        let total = self.total();
         self.ply += 1;
-        self.stack[self.ply] = total;
+        let step = &mut self.stack[self.ply];
+        *step = Step {
+            before: total,
+            delta: MoveDelta::NONE,
+        };
+        &mut step.delta
     }
 
     #[inline]
@@ -168,7 +195,7 @@ impl Evaluator for Classic {
 
     #[inline]
     fn evaluate(&mut self, position: &Position) -> i32 {
-        let total = self.stack[self.ply];
+        let total = self.total();
         let phase = total.phase.min(24);
         let mut score = (total.middle * phase + total.end * (24 - phase)) / 24;
         for (color, sign) in [(Color::White, 1), (Color::Black, -1)] {

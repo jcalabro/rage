@@ -27,7 +27,10 @@ const fn piece_keys() -> [Table<Square, u64, 64>; 16] {
     let mut keys_by_piece = [Table::new([0; 64]); 16];
     let mut n = 0;
     while n < 16 {
-        keys_by_piece[n] = Table::new(keys(1000 + 64 * n as u64));
+        // An empty square counts as a piece without numbers.
+        if n != Piece::EMPTY as usize {
+            keys_by_piece[n] = Table::new(keys(1000 + 64 * n as u64));
+        }
         n += 1;
     }
     keys_by_piece
@@ -41,6 +44,15 @@ const SIDE: u64 = mix(300);
 #[inline]
 pub(crate) fn piece(piece: Piece, square: Square) -> u64 {
     PIECES[piece][square]
+}
+
+/// The same for a square's code in the mailbox: zero if it is empty.
+#[inline]
+pub(crate) fn occupant(code: u8, square: Square) -> u64 {
+    PIECES
+        .as_array()
+        .get(usize::from(code % 16))
+        .map_or(0, |keys| keys[square])
 }
 
 #[inline]

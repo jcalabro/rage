@@ -2,7 +2,7 @@
 //! vector code for whatever processor the build is for.
 
 use crate::HIDDEN;
-use crate::file::Row;
+use crate::file::{Row, Stored};
 
 /// The sums of the first layer for one view.
 #[derive(Debug, Clone, Copy)]
@@ -44,19 +44,36 @@ pub(crate) fn add_sub_sub(to: &mut Sums, from: &Sums, add: &Row, sub: [&Row; 2])
     }
 }
 
-/// One input on, in place.
-#[inline]
-pub(crate) fn add(to: &mut Sums, row: &Row) {
-    for (to, row) in to.0.iter_mut().zip(row) {
-        *to = to.wrapping_add(i16::from_le_bytes(*row));
-    }
-}
+/// How many sums [`many`] works on at a time: as many as fit the registers.
+const BLOCK: usize = 128;
+const _: () = assert!(HIDDEN.is_multiple_of(BLOCK), "blocks must cover all sums");
 
-/// One input off, in place.
+/// Any number of inputs on and off, into `kept` and a copy of it. Each block of sums stays in
+/// registers while all the rows are applied to it.
 #[inline]
-pub(crate) fn sub(to: &mut Sums, row: &Row) {
-    for (to, row) in to.0.iter_mut().zip(row) {
-        *to = to.wrapping_sub(i16::from_le_bytes(*row));
+pub(crate) fn many(kept: &mut Sums, copy: &mut Sums, on: &[&Row], off: &[&Row]) {
+    let kept = kept.0.as_chunks_mut::<BLOCK>().0;
+    let copy = copy.0.as_chunks_mut::<BLOCK>().0;
+    for (at, (kept, copy)) in kept.iter_mut().zip(copy).enumerate() {
+        let part =
+            |row: &Row| -> Option<[Stored; BLOCK]> { row.as_chunks::<BLOCK>().0.get(at).copied() };
+        let mut sums = *kept;
+        for row in on {
+            if let Some(row) = part(row) {
+                for (sum, row) in sums.iter_mut().zip(&row) {
+                    *sum = sum.wrapping_add(i16::from_le_bytes(*row));
+                }
+            }
+        }
+        for row in off {
+            if let Some(row) = part(row) {
+                for (sum, row) in sums.iter_mut().zip(&row) {
+                    *sum = sum.wrapping_sub(i16::from_le_bytes(*row));
+                }
+            }
+        }
+        *kept = sums;
+        *copy = sums;
     }
 }
 
